@@ -1,3 +1,4 @@
+import {mediaHeaderLimit} from './upstream.mjs';
 import {createStudio} from './magi.mjs';
 import {createTransfer} from './transfer.mjs';
 import {magiGpuStatus} from './gpu.mjs';
@@ -209,11 +210,12 @@ const server = http.createServer(async (req, res) => {
         try{return safeJson(res,202,await magi.startDrop(req))}
         catch(e){req.resume();return safeJson(res,400,{error:e.message})}
       }
-      const body=await readJson(req,96000);
-      if((body.mode==='r2v'||body.lora||body.refiner||body.rtx)&&!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
+      const body=await readJson(req,mediaHeaderLimit);
+      if((body.mode==='r2v'||body.lastFrame||body.lora||body.refiner||body.rtx)&&!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
         return safeJson(res,403,{error:'请从本机工作台提交参考素材'});
       if(!['check','render'].includes(body.action))throw new Error('未知操作');
-      return safeJson(res,202,await magi.start(body,body.action==='check'));
+      try{return safeJson(res,202,await magi.start(body,body.action==='check'))}
+      catch(e){return safeJson(res,400,{error:e.message})}
     }
     if(url.pathname==='/api/magi/cancel'&&req.method==='POST')return safeJson(res,200,magi.cancel((await readJson(req)).id));
     if (url.pathname === '/api/outputs' && req.method === 'GET') return safeJson(res, 200, { files: await outputs.list() });

@@ -150,7 +150,38 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
 #dropHint,#dropFeedback{line-height:1.6;margin:-5px 0 15px}
 #dropHint{padding:8px 10px;border:1px dashed #494b55;border-radius:9px;text-align:center}
 #dropFeedback:not(.warn){color:var(--good)}
-#frameDropHint{margin:-9px 0 17px}
+#imageBox{margin:0 0 17px}
+.frameGrid{display:grid;grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr);gap:9px;align-items:center}
+.frameSlot{min-width:0}
+.frameHead{display:flex;align-items:center;height:24px;gap:7px;margin-bottom:7px}
+.frameHead strong{font-weight:600;font-size:14px}
+.frameHead button{margin-left:auto;padding:0 3px;min-width:24px;height:24px;line-height:22px;font-size:19px;border-radius:6px}
+.frameHead button:hover:enabled{color:var(--orange)}
+.framePick{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:clamp(104px,10vw,135px);padding:0;overflow:hidden;background:var(--field);border:1px dashed #52545f;color:#c7c8cf}
+.framePick:has(img:not([hidden])){border:1px solid #454650;background:#0d0e11}
+.framePick:hover:enabled,.frameSlot.target .framePick{border-color:var(--orange);background:#241b18;color:#ffb99d}
+.frameEmpty{display:flex;flex-direction:column;align-items:center;gap:11px;font-size:12px;line-height:1.35;padding:6px}
+.frameEmpty:before{content:'';display:block;width:20px;height:20px;background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat}
+.framePick img:not([hidden])+.frameEmpty{display:none}
+.framePick #thumb,.framePick #lastThumb{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;border-radius:0;padding-bottom:23px}
+.frameName{position:absolute;inset:auto 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;unicode-bidi:plaintext;background:#191a20;color:#e3e3ea;font-size:12px;padding:4px 7px;line-height:15px}
+#swapFrames{display:grid;place-items:center;padding:0;width:32px;height:32px;margin-top:31px;border:1px solid #404149;background:#202128;color:#d2d3db;border-radius:50%}
+#swapFrames:enabled:hover{border-color:var(--orange);color:var(--orange)}
+#frameDropHint,#frameFeedback{margin:8px 0 0}
+#frameFeedback{color:#ffbc98}
+#refList{max-height:260px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#refList button{font-variant-numeric:tabular-nums}
+#refList li{min-width:0}
+@media(max-width:450px){
+ .frameGrid{gap:5px;grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr)}
+ #swapFrames{width:26px;height:26px}
+ .frameHead{gap:4px}
+ .frameHead .sub{font-size:11px}
+ .frameHead strong{font-size:13px}
+ .refActions button{white-space:normal}
+ .refActions span{display:inline-block}
+}
+@media(max-width:380px){.frameHead:has(button:not([hidden])) .sub{display:none}}
 #refDropHint strong{color:#ffb18f;font-weight:500}
 #refList img{width:34px;height:34px;object-fit:cover;border-radius:6px;margin-right:7px;vertical-align:middle;background:var(--field)}
 #imageLabel{min-width:0;overflow-wrap:anywhere}
@@ -189,6 +220,15 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
   #refList li{gap:3px}
 }
 #model{text-overflow:ellipsis}
+#expertChunkField{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px}
+#expertChunkEstimate{position:relative;max-width:100%;margin:0;padding:0 15px 0 0;color:var(--good);font-size:12px;line-height:1.55;text-align:start;text-wrap:balance;font-variant-numeric:tabular-nums}
+html:lang(en) #expertChunkEstimate{text-wrap:wrap}
+#expertChunkEstimate::after{content:"";position:absolute;top:calc(50% - 5px);right:3px;width:5px;height:5px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+#expertChunkEstimate[aria-expanded=true]::after{transform:rotate(225deg);top:calc(50% - 1px)}
+#expertChunkHint{margin-top:2px;line-height:1.55;color:#c1c3ca;text-wrap:balance}
+#expertChunkBasis{grid-column:1/-1;margin:0;border-left:2px solid #48796c;padding-left:10px;line-height:1.65}
+#expertChunkReport{font-variant-numeric:tabular-nums}
+@media(max-width:490px){#expertChunkField{grid-template-columns:minmax(0,1fr);row-gap:6px}}
 #reserveSummary,#reserveMeter,#budgetPreview{font-variant-numeric:tabular-nums}
 #reserveSummary{margin-inline-start:12px;font-size:12px;white-space:nowrap}
 #reserveSummary,#reserveTarget,#retryHint{color:var(--orange)}

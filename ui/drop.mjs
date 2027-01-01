@@ -1,10 +1,11 @@
+import {maxReferenceImages,imageLimit,mediaHeaderLimit as maxHeader} from './upstream.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import {setTimeout as pause} from 'node:timers/promises';
 import {referencePath} from './library.mjs';
 
-const mib=1024**2, maxHeader=96000;
+const mib=1024**2;
 const extensions={audio:['wav','mp3','flac','ogg','m4a','aac','opus'],image:['jpg','jpeg','png','webp'],video:['mp4','mov','mkv','webm','avi','m4v']};
 const fail=message=>{throw Error(message)};
 
@@ -24,7 +25,8 @@ function parseHeader(bytes){
       fail('拖入的'+(kind==='image'?'图片':kind==='audio'?'音频':'视频')+'不能为空或超过 '+limit+' MiB。');
     tasks.push({size:drop.size,ext:drop.ext,index,kind});
   };
-  if(input.frame||input.ref)fail('请勿混用首帧和参考素材。');
+  if(input.ref||input.frame&&input.mode!=='i2v')fail('请勿混用首帧和参考素材。');
+  if(input.mode!=='i2v'&&(input.lastFrame||input.lastFrameDrop!==undefined))fail('尾帧仅支持图生视频。');
   if(input.audioRef!==undefined||input.audioRefDrop!==undefined){
     if(input.mode!=='r2v'||input.audio!==true)fail('参考音频仅支持开启「生成音频」的参考生成。');
     if(input.audioRef!==undefined){
@@ -33,16 +35,20 @@ function parseHeader(bytes){
     }
   }
   if(input.mode==='i2v'){
-    if(input.refs!==undefined)fail('图生视频仅支持一张首帧图。');
-    add('image',input.frameDrop,-1);
+    if(input.refs!==undefined||!!input.frame===(input.frameDrop!==undefined)||
+       (input.lastFrame&&input.lastFrameDrop!==undefined))fail('请分别选择首帧和尾帧图片。');
+    if(input.frameDrop!==undefined)add('image',input.frameDrop,-1);
+    if(input.lastFrameDrop!==undefined)add('image',input.lastFrameDrop,-3);
     delete input.frameDrop;
+    delete input.lastFrameDrop;
   }else{
-    if(input.frameDrop!==undefined||!Array.isArray(input.refs)||!input.refs.length||input.refs.length>5)
-      fail('请选择最多 4 张参考图和 1 段视频。');
+    const maxImages=imageLimit(input);
+    if(input.frameDrop!==undefined||!Array.isArray(input.refs)||!input.refs.length||input.refs.length>maxImages+1)
+      fail('参考生成至少需要一项素材，最多 '+maxImages+' 张图片和 1 段视频。');
     input.refs.forEach((item,i)=>{
       const kind=item?.kind;
-      if(!['image','video'].includes(kind)||++counts[kind]>(kind==='image'?4:1))
-        fail('参考生成最多支持 4 张图片和 1 段视频。');
+      if(!['image','video'].includes(kind)||++counts[kind]>(kind==='image'?maxImages:1))
+        fail('参考生成最多支持 '+maxImages+' 张图片和 1 段视频。');
       if(item.drop===undefined){referencePath(kind,item.path);return}
       if(item.path!==undefined)fail('单个素材仅可指定一种来源。');
       add(kind,item.drop,i);
@@ -60,7 +66,7 @@ function parseHeader(bytes){
 
 export async function receiveDrop(req,root,beforeSave){
   const length=Number(req.headers['content-length']);
-  if(!Number.isSafeInteger(length)||length<3||length>maxHeader+1+(4*25+512+50)*mib)
+  if(!Number.isSafeInteger(length)||length<3||length>maxHeader+1+(maxReferenceImages*25+512+50)*mib)
     fail('拖入素材总大小无效或超过限制。');
   const cache=path.resolve(root,'cache');
   let dir,handle;
@@ -88,7 +94,7 @@ export async function receiveDrop(req,root,beforeSave){
     }
     process.off('exit',onExit);
   }
-  let header=Buffer.alloc(0),tasks,body,framePath,idx=0,remaining=0;
+  let header=Buffer.alloc(0),tasks,body,framePath,lastFramePath,idx=0,remaining=0;
   try{
     // Keep the request stream alive on a handled validation error so the
     // browser receives the JSON error response instead of a connection reset.
@@ -120,6 +126,7 @@ export async function receiveDrop(req,root,beforeSave){
           remaining=task.size;
           if(task.kind==='audio')body.audioRef=dest;
           else if(task.index===-1)framePath=dest;
+          else if(task.index===-3)lastFramePath=dest;
           else body.refs[task.index]={kind:task.kind,path:dest};
         }
         const {bytesWritten}=await handle.write(data,0,Math.min(data.length,remaining),null);
@@ -130,7 +137,7 @@ export async function receiveDrop(req,root,beforeSave){
       }
     }
     if(!body||idx!==tasks.length||remaining)fail('未收到完整的素材文件，请重新拖入。');
-    return {body,framePath,cleanup};
+    return {body,framePath,lastFramePath,cleanup};
   }catch(e){
     await cleanup();
     throw e;

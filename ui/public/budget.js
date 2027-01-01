@@ -35,7 +35,8 @@
     if(!p.secondStep){
       const images=p.refs?.filter?.(r=>r.kind==='image').length??Number(p.images??0);
       const videos=p.refs?.filter?.(r=>r.kind==='video').length??Number(p.videos??0);
-      extra+=64*Math.min(4,Math.max(0,images))+(videos?320:0)+(p.mode==='i2v'?64:0);
+      extra+=64*Math.min(50,Math.max(0,images))+(videos?320:0);
+      if(p.mode==='i2v')extra+=p.hasLastFrame||p.lastFrame||p.lastFrameDrop?128:64;
       if(p.audioRef)extra+=64;
       if(p.lora)extra+=128;
       if(pixels>unit){

@@ -4,7 +4,9 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**[Windows x64 standard edition · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all four clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**2027.01.02 update**　[Expert chunk size and VRAM estimates](#expert-chunk-size) · [First and last frames and multiple references](#first-and-last-frames-and-multiple-references)
+
+**[Windows x64 standard edition · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[Watch all four clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
 **Model downloads**　[MAGI-2 W4A8 on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) · [VOVR on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI) · [VOVR on Quark](https://pan.quark.cn/s/5e3cc6d18182) · [Where to put the files](#magi-2-w4a8)
 
@@ -43,6 +45,25 @@ Select a cover to play a clip. The people and scenes are AI-generated. All four 
   </tr>
 </table>
 
+## Expert chunk size
+
+Open **Sampling and memory → Expert chunk**. Auto keeps the original policy. A manual setting limits the rows processed per expert batch. Start with 2048 and increase it one step at a time if you have spare VRAM. Larger batches use more workspace. The speed gain depends on the workload and hardware.
+
+| Row limit per batch | Estimated additional workspace vs. 1024 rows |
+| ---: | ---: |
+| 1024 | Baseline |
+| 2048 | 58–90 MiB |
+| 4096 | 174–270 MiB |
+| 8192 | 407–631 MiB |
+
+Check the log for the requested and actual sizes. Memory pressure or short inputs can reduce the actual size. These estimates cover the expert workspace only. Cached weights, resolution and frame count also affect peak VRAM. The separate FITQ workflow does not expose this setting.
+
+## First and last frames and multiple references
+
+- In Image to Video, select a first frame on the left and an optional last frame on the right. You can drop two images together and swap them using the center arrows. The model uses these images to guide the start and end, so decoded frames may differ slightly from the inputs.
+- For reference generation, W4A8, INT8 and other compatible models accept up to 50 images plus one video and one optional audio clip. Use @image1 through @image50 in the prompt. Memory usage grows with the number of references. Start with a few images and run a preflight.
+- Older QTIP and E8P formats accept only a first frame and up to four reference images. FITQ 1.35 supports text to video only. Check the counter when changing models.
+
 ## Render your first clip
 
 <details>
@@ -51,10 +72,10 @@ Select a cover to play a clip. The people and scenes are AI-generated. All four 
 Open PowerShell in your downloads folder and run the command below. The result should match the hash shown here, ignoring letter case.
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270101.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102.zip).Hash
 ```
 
-`d73a44cea7b308e90f284b878ed1d1c193ceae66cad7a6ebb55405d095f61484`
+`bc4c26f0bb9b418489e532175388dcad7557be6ad46b96857e3f631a36c1cd2c`
 
 </details>
 
@@ -105,7 +126,7 @@ Download the entire `w4a8_sharded` folder from [Alissonerdx on ModelScope](https
 **[Download VOVR weights on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)** · [Quark mirror](https://pan.quark.cn/s/5e3cc6d18182) · [SHA-256 checksums](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
 - **VOVR offline edition R2** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
-- **The 147.7 MiB standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
+- **The 141.6 MiB standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
 
 **Where to put the files in Studio**　Open the folder containing `Start-Studio.cmd`. Place the `.safetensors` files directly in its `VOVR\models\` subfolder on any writable local drive. The downloads follow the ComfyUI layout. Copy just the files from `diffusion_models`, `vae` and `clip_vision`, keeping the original filenames.
 
@@ -132,6 +153,13 @@ AIwood-MAGI2-VOVR/
 **Upscaling a clip**　Restart Studio, select a finished video from your local history and click the upscale button in **VOVR Studio 2×** below the player. Studio checks that generation, refinement and interpolation have exited and that enough VRAM is available. The result doubles the width and height, retains the original audio and frame rate, and saves alongside the source with the suffix `_vovr2x.mp4`.
 
 Thanks to [PolyU-VCLab for VOVR](https://github.com/PolyU-VCLab/VOVR) and [Meta for DINOv2](https://github.com/facebookresearch/dinov2).
+
+<details>
+<summary>Building the expert chunk feature from source</summary>
+
+Prepare the two engine trees with the existing patches listed in the [build notes](使用说明.md). Apply [tela-next-expert-chunk.patch](tools/tela-next-expert-chunk.patch) to the `tela-next.exe` tree and [tela-compat-expert-chunk.patch](tools/tela-compat-expert-chunk.patch) to the `tela.exe` tree last. See the [next](tools/tela-next-expert-chunk-test.cpp) and [compat](tools/tela-compat-expert-chunk-test.cpp) CPU tests. The standard ZIP already includes both compiled engines.
+
+</details>
 
 ## Credits and distribution
 

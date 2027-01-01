@@ -1,6 +1,15 @@
 // English for messages shared by the browser, model discovery and render service.
 // Keep paths, numbers, model identifiers and prompt tokens unchanged.
 globalThis.studioLexicon.add({
+  "尾帧仅支持图生视频。": "Last frames are only available in Image to video.",
+  "请重新选择尾帧图片。": "Choose the last frame again.",
+  "当前模型暂不支持尾帧，请更换模型或移除尾帧。": "This model cannot use a last frame. Switch models or remove the last frame.",
+  "最多可选 50 张参考图片和 1 段参考视频。": "Select up to 50 reference images and 1 reference video.",
+  "一次最多选择 50 张图片。": "Select up to 50 images at a time.",
+  "参考生成至少需要一项素材，最多 50 张图片和 1 段视频。": "Add at least one file. Use up to 50 images and 1 video.",
+  "请分别选择首帧和尾帧图片。": "Select an image for each frame.",
+  "参考生成最多支持 50 张图片和 1 段视频。": "Use up to 50 reference images and 1 video.",
+  "参考素材路径过长，请缩短文件路径或直接拖入图片。": "Reference paths are too long. Shorten the paths or drop the images directly.",
   // Model library
   "音频统计": "Audio statistics",
   "音频 VAE · EAR": "Audio VAE · EAR",
@@ -875,6 +884,9 @@ globalThis.studioLexicon.add({
   "缓存占比": "Cache fraction",
   "计算分块": "Compute chunk",
   "专家分块": "Expert chunk",
+  "专家分块只支持自动、1024、2048、4096 或 8192 行。": "Choose Auto, 1024, 2048, 4096 or 8192 rows for the expert chunk size.",
+  "FITQ 不支持手动专家分块，请选择自动。": "FITQ does not support manual expert chunk sizes. Choose Auto.",
+  "当前引擎不支持手动专家分块，请更新引擎或选择自动。": "This engine does not support manual expert chunk sizes. Update the engine or choose Auto.",
   "缓存回退触发线": "Cache reduction threshold",
   "安全底线": "Safety floor",
   "参考素材已编码": "References encoded",
@@ -933,6 +945,12 @@ globalThis.studioLexicon.add({
   [/^显存预留目标 (\d+) MiB · 缓存回退触发线 (\d+) MiB · 安全底线 (\d+) MiB$/, 'VRAM reserve $1 MiB · Cache reduction threshold $2 MiB · Safety floor $3 MiB'],
   [/^目标预留 (\d+) MiB 后可用显存不足 1 GiB，请先释放显存。$/, 'Reserving $1 MiB leaves less than 1 GiB of VRAM. Close other GPU apps first.'],
   [/^已核对 (\d+) 个缓存文件 · ([A-Z]) 盘 \+ ([A-Z]) 盘 · 缓存占比 1\/(\d+)$/, (_,n,a,b,r)=>'Verified '+n+' cache file'+(n==='1'?'':'s')+' · '+a+' + '+b+' · Cache fraction 1/'+r],
+  [/^工作区显存比 1024 行约多 (\d+–\d+) MiB$/, 'Workspace +$1 MiB (est. vs. 1024 rows)'],
+  [/^每多 1024 行，工作区显存约增 (\d+–\d+) MiB$/, 'Workspace +$1 MiB (est. per extra 1024 rows)'],
+  [/^专家分块 · 请求 (\d+) 行$/, 'Expert chunk · Requested $1 rows'],
+  [/^专家分块 · 请求 (\d+) 行，实际 (\d+) 行（受显存或任务规模限制）$/, 'Expert chunk · Requested $1 rows, using $2 rows due to VRAM or task size'],
+  [/^专家分块 · 请求 (\d+) 行 · 实际 (\d+) 行$/, 'Expert chunk · Requested $1 rows · Actual $2 rows'],
+  [/^专家分块 · 自动 · 实际 (\d+) 行$/, 'Expert chunk · Auto · Actual $1 rows'],
   [/^采样共 (\d+) 行 · 计算分块 (\d+) 行 · 专家分块 (\d+) 行$/, 'Sampling $1 rows · Compute chunk $2 rows · Expert chunk $3 rows'],
   [/^第 (\d+\/\d+) 步 · 稠密 (\d+) · Spark FP8 (\d+) \/ INT8 (\d+) \/ FP4 (\d+) · ([\d.]+) 秒$/, 'Step $1 · Dense $2 · Spark FP8 $3 / INT8 $4 / FP4 $5 · $6 s'],
   [/^LoRA 已匹配 (\d+) 个分支，跳过 (\d+) 个张量$/, 'LoRA · $1 matching branches · $2 tensors skipped'],

@@ -12,7 +12,7 @@ function displayTag(tag,english=globalThis.studioLexicon?.isEn()){
   return english?tag.replace(/@(图片|视频|音频)(\d+)/g,(_,kind,index)=>
     '@'+({图片:'image',视频:'video',音频:'audio'})[kind]+index):tag;
 }
-let current=null,mode='t2v',locked=false,busyRead=false,closed=false,preview='',seen='',frame='',pending=null;
+let current=null,mode='t2v',locked=false,busyRead=false,closed=false,preview='',seen='',frame='',pending=null,lastPending=null;
 let workspace=null,restoredOutput='';
 let lastRequest=0,lastFullStatus=0;
 let savedSparkMode=null;
@@ -32,13 +32,20 @@ const dropInfo=file=>({size:file.size,ext:file.name.split('.').pop().toLowerCase
 // Pick a runtime from the selected model and requested features. Keep
 // advanced controls accessible while a custom Spark layout is selected.
 function isFitq(s=current){return s?.fitq?.version===1&&$('model').value==='fitq135'}
-function supportsAdvanced(s=current){
+function supportsAdvanced(s=current,requestMode=mode){
   const info=s?.upstream,role=$('model').value;
   return !!role&&role!=='fitq135'&&info?.version===1&&info.ready!==false&&
-    (!info.modelRoles||info.modelRoles.includes(role))&&(!info.modes||info.modes.includes(mode));
+    (!info.modelRoles||info.modelRoles.includes(role))&&(!info.modes||info.modes.includes(requestMode));
+}
+const supportsEndFrame=s=>s?.endFrameVersion===1&&supportsDrop(s)&&supportsAdvanced(s,'i2v');
+function imageLimit(s=current){
+  const n=s?.maxReferenceImages;
+  if(!Number.isInteger(n)||n<1)return 4;
+  return Math.min(n,supportsAdvanced(s,'r2v')?50:4);
 }
 function requiresAutoSpark(s=current){
   return supportsAdvanced(s)&&(
+    (mode==='i2v'&&!!lastPending)||(mode==='r2v'&&refCount('image')>4)||
     $('windowMode').value!=='off'||$('sampler').value!=='euler'||$('stepCache').value!=='off'||
     $('resumeEnabled').checked||!!s?.loras?.some(x=>x.upstreamOnly&&x.path&&
       loraKey(x.path)===loraKey($('lora').value||'')));
@@ -46,6 +53,30 @@ function requiresAutoSpark(s=current){
 function isUpstream(s=current){
   return supportsAdvanced(s)&&(!$('spark').checked||!['classic','grouped'].includes($('sparkMode').value)||requiresAutoSpark(s));
 }
+function supportsExpertChunk(s=current){
+  if(s?.expertChunkVersion!==1||!$('model').value||$('model').value==='fitq135')return false;
+  return s.expertChunkEngines?.[isUpstream(s)?'upstream':'compat']===true;
+}
+function syncExpertChunk(s,busy){
+  const supported=supportsExpertChunk(s);
+  $('expertChunkField').hidden=!supported;
+  $('expertChunk').disabled=!supported||busy;
+  if(!supported)return;
+  const rows=Number($('expertChunk').value);
+  // Native config.h, moe_scratch_bytes_per_token, MAGI-2 482B with/without
+  // non-asymmetric ConvRot. This is a workspace delta, not total peak usage.
+  const delta=rows?rows-1024:1024;
+  const range=[59504,92272].map(bytes=>Math.round(delta*bytes/1048576)).join('–')+' MiB';
+  const estimate=!rows?'每多 1024 行，工作区显存约增 '+range:
+    rows===1024?'工作区显存估算基准 · 1024 行':'工作区显存比 1024 行约多 '+range;
+  const button=$('expertChunkEstimate');
+  if(button.textContent!==studioText(estimate))button.textContent=estimate;
+}
+$('expertChunkEstimate').onclick=()=>{
+  const note=$('expertChunkBasis');
+  note.hidden=!note.hidden;
+  $('expertChunkEstimate').setAttribute('aria-expanded',String(!note.hidden));
+};
 function blocksRefiner(s=current){return windowed(s)||isFitq(s)}
 function windowed(s=current){return isUpstream(s)&&$('windowMode').value!=='off'}
 const engineLimits=s=>({single:s?.upstream?.maxSingleSeconds||30,max:s?.upstream?.maxSeconds||120});
@@ -140,6 +171,7 @@ function syncEngine(s){
     sparkMode.value=explicitSpark;explicitSpark=null;
   }
   const enabled=isUpstream(s),multi=windowed(s);
+  syncExpertChunk(s,lockedNow);
   $('upstreamOptions').hidden=!advanced;
   $('sparkModeField').hidden=fitq;
   $('sparkTopkField').classList.remove('wide');
@@ -511,12 +543,14 @@ function renderDisk(s,doing){
   transfer.update();
 }
 function values(){
-  const media=mode==='r2v'?{refs:refs.map(({kind,path,file})=>file?{kind,drop:dropInfo(file)}:{kind,path})}:{frame};
+  const media=mode==='r2v'?{refs:refs.map(({kind,path,file})=>file?{kind,drop:dropInfo(file)}:{kind,path})}:
+    mode==='i2v'&&lastPending?{frame,lastFrameDrop:dropInfo(lastPending)}:{frame};
   const lora=current?.loraVersion>=1?{lora:$('lora').value,loraStrength:$('lora').value?Number($('loraStrength').value):1}:{};
   const animation=current?.previewVersion===1?{animatedPreview:$('animatedPreview').checked,previewStep:Number($('previewStep').value)}:{};
   const sound=!audioRef||!supportsAudioRef(current)?{}:audioRef.file?
     {audioRefDrop:dropInfo(audioRef.file)}:{audioRef:audioRef.path};
-  return {mode,...media,...sound,...lora,...animation,...(diskEnabled()?{dualDisk:true}:{}),refiner:!!current?.refinerVersion&&$('refiner').checked,...Object.fromEntries(ids.map(id=>[id,readSetting(id)])),...upstreamValues()};
+  const expert=supportsExpertChunk()?{expertChunk:Number($('expertChunk').value)}:{};
+  return {mode,...media,...sound,...lora,...animation,...expert,...(diskEnabled()?{dualDisk:true}:{}),refiner:!!current?.refinerVersion&&$('refiner').checked,...Object.fromEntries(ids.map(id=>[id,readSetting(id)])),...upstreamValues()};
 }
 // Match the final render dimensions. Never pass paths, the prompt, or file
 // objects to the estimator. Dropped references count the same as picked ones.
@@ -527,6 +561,7 @@ function budgetSettings(p){
   const seconds=Number(p.seconds),fps=Number(p.fps);
   return {model:p.model,mode:p.mode,res:p.res,aspect:p.aspect,width,height,seconds,fps,
     frames:Math.round(seconds*fps),steps:Number(p.steps),images:media.filter(x=>x.kind==='image').length,
+    hasLastFrame:p.mode==='i2v'&&!!(p.lastFrameDrop||p.lastFrame||p.hasLastFrame),
     videos:media.filter(x=>x.kind==='video').length,audioRef:p.mode==='r2v'&&!!(p.audioRef||p.audioRefDrop),
     audio:!!p.audio,lora:!!p.lora,animatedPreview:!!p.animatedPreview,previewStep:p.animatedPreview?Number(p.previewStep):0,
     spark:!!p.spark,sparkMode:p.sparkMode,topk:Number(p.topk)};
@@ -639,7 +674,8 @@ function changeStrength(direction){
   input.dispatchEvent(new Event('input',{bubbles:true}));
 }
 const refs=[];
-const refNames={image:'图片',video:'视频',audio:'音频'},refLimits={image:4,video:1};
+const refNames={image:'图片',video:'视频',audio:'音频'};
+const tooManyReferences=limit=>'当前模型最多可选 '+limit+' 张图片和 1 段视频。请移除多余素材或更换模型。';
 const refPattern=/@(图片|视频|image|video)(\d+)/gi;
 const refEmpty='请至少选择一张图片或一段视频。';
 const promptPlaceholder=$('prompt').placeholder,defaultPromptHint=$('promptHint').textContent;
@@ -735,6 +771,7 @@ function referenceIssue(s){
   if(unavailable.length)return '参考生成需要 '+unavailable.join('、')+'。请在「模型目录」检查组件和运行环境。';
   if($('refPath').value.trim())return '请点击「添加」确认路径，或清空输入框。';
   if(!refs.length)return refEmpty;
+  if(refCount('image')>imageLimit(s))return tooManyReferences(imageLimit(s));
   const labels=refs.map((_,i)=>refLabel(i));
   for(const [tag] of $('prompt').value.matchAll(refPattern)){
     if(!labels.includes(wireTags(tag)))return '提示词中的 '+tag+' 没有对应素材，请检查编号。';
@@ -748,11 +785,16 @@ function refreshReferences(s){
   $('refBox').disabled=!supported||locked||pickingRef||!!pickingOutput||s.job?.state==='running';
   if(mode!=='r2v')return '';
   if(!supported){selectMode('t2v');return ''}
-  $('pickRefImage').disabled=refCount('image')>=refLimits.image;
-  $('pickRefVideo').disabled=refCount('video')>=refLimits.video;
+  const count=refCount('image'),limit=imageLimit(s);
+  const hint='当前模型最多支持 '+limit+' 张图片和 1 段视频。可只选视频。';
+  if($('refLimitsHint').textContent!==studioText(hint))put('refLimitsHint',hint);
+  put('refImageCount',count+'/'+limit);
+  put('refVideoCount',refCount('video')+'/1');
+  $('pickRefImage').disabled=count>=limit;
+  $('pickRefVideo').disabled=refCount('video')>=1;
   $('addRefPath').disabled=!$('refPath').value.trim();
   const issue=referenceIssue(s);
-  const feedback=refMessage||(issue===refEmpty?'':issue);
+  const feedback=count>limit?tooManyReferences(limit):refMessage||(issue===refEmpty?'':issue);
   $('refFeedback').hidden=!feedback;
   if($('refFeedback').textContent!==feedback)put('refFeedback',feedback);
   return issue;
@@ -771,8 +813,6 @@ function insertRef(tag){
 function drawRefs(){
   dropFeedback('');
   $('clearRefs').hidden=$('refList').hidden=!refs.length;
-  put('refImageCount',refCount('image')+'/4');
-  put('refVideoCount',refCount('video')+'/1');
   $('refList').replaceChildren(...refs.map((ref,i)=>{
     const {kind,path,file}=ref;
     const li=document.createElement('li'),name=document.createElement('span'),tag=refLabel(i);
@@ -786,7 +826,7 @@ function drawRefs(){
     name.title=file?file.name:path;
     if(file&&kind==='image'){
       const thumb=document.createElement('img');
-      thumb.alt='';thumb.decoding='async';
+      thumb.alt='';thumb.loading='lazy';thumb.decoding='async';
       thumb.onerror=()=>{thumb.hidden=true};
       ref.preview??=URL.createObjectURL(file);
       thumb.src=ref.preview;
@@ -831,11 +871,11 @@ function parseRef(value){
     throw Error('请使用带盘符的本机绝对路径。');
   return {kind:mediaKind(path),path};
 }
-function addRefs(items){
+function addRefs(items,limit=imageLimit()){
   if(items.some(r=>r.kind==='audio'))throw Error('请在「参考音频」中添加音频。');
   for(const kind of ['image','video']){
-    if(refCount(kind)+items.filter(r=>r.kind===kind).length>refLimits[kind])
-      throw Error('最多可选 4 张图片和 1 段视频。请先移除或重选已有素材。');
+    if(refCount(kind)+items.filter(r=>r.kind===kind).length>(kind==='image'?limit:1))
+      throw Error(tooManyReferences(limit));
   }
   refs.push(...items);
 }
@@ -889,20 +929,34 @@ function dropFeedback(message,problem=false){
   $('dropFeedback').classList.toggle('warn',problem);
   put('dropFeedback',message);
 }
+const lastUnavailable='当前模型暂不支持尾帧，请更换模型或移除尾帧。';
+function frameIssueFor(s){
+  if(mode!=='i2v')return '';
+  if(lastPending&&!supportsEndFrame(s))return lastUnavailable;
+  if(lastPending&&!pending)return '请添加首帧，或点击交换将尾帧移到首帧。';
+  if(pending&&!legacyFrame&&!supportsDrop(s))return '当前服务不支持拖入的首帧，请重新选择图片。';
+  return '';
+}
 function refreshDrop(s){
-  const enabled=supportsDrop(s),canRef=enabled&&s.r2vVersion>=1;
-  const busy=!s||locked||pickingRef||closed||s.job?.state==='running';
-  $('image').disabled=busy;
+  const enabled=supportsDrop(s),canRef=enabled&&s.r2vVersion>=1,canEnd=supportsEndFrame(s);
+  const busy=!s||locked||!!pickingRef||closed||s.job?.state==='running';
+  $('image').disabled=$('pickFrame').disabled=busy;
+  $('lastImage').disabled=$('pickLastFrame').disabled=busy||!canEnd;
   $('clearFrame').hidden=!pending&&!frame;
-  $('clearFrame').disabled=busy;
+  $('clearLastFrame').hidden=!lastPending;
+  $('clearFrame').disabled=$('clearLastFrame').disabled=busy;
+  $('swapFrames').disabled=busy||!canEnd||(!pending&&!lastPending);
   const previous=s?.r2vVersion>=1&&!enabled;
   $('dropHint').hidden=isFitq(s)||busy||(!previous&&(!canRef||mode!=='t2v'));
   const hint=previous?dropUpgrade:'拖入图片或视频，自动切换到「参考生成」。';
-  if($('dropHint').textContent!==hint)put('dropHint',hint);
-  $('frameDropHint').hidden=!enabled;
+  if($('dropHint').textContent!==studioText(hint))put('dropHint',hint);
+  $('frameDropHint').hidden=!canEnd;
   $('refDropHint').hidden=!canRef;
-  if(!pending&&!frame)put('imageLabel',enabled?'＋ 选择或拖入一张首帧图片':'＋ 选择首帧图片');
-  return mode==='i2v'&&pending&&!legacyFrame&&!enabled?'当前服务不支持拖入的首帧，请重新选择图片。':'';
+  const issue=frameIssueFor(s);
+  const message=issue||(!canEnd&&s?'当前模型仅支持首帧。':'');
+  $('frameFeedback').hidden=!message;
+  if($('frameFeedback').textContent!==studioText(message))put('frameFeedback',message);
+  return issue;
 }
 function dropProblem(){
   if(isFitq())return 'FITQ 仅支持文生视频。请选择支持参考生成的主模型后再添加素材。';
@@ -923,36 +977,69 @@ function browserMedia(file){
   if(file.size>limit*1024*1024)throw Error('单个'+refNames[kind]+'不能超过 '+limit+' MiB。');
   return {kind,file};
 }
-function setFrame(file){
-  if(browserMedia(file).kind!=='image')throw Error('图生视频的首帧需要一张图片。');
-  const url=URL.createObjectURL(file);
-  if($('thumb').src)URL.revokeObjectURL($('thumb').src);
-  pending=file;legacyFrame=!supportsDrop(current);frame='';
-  $('thumb').src=url;$('thumb').hidden=false;
-  put('imageLabel',file.name+(legacyFrame?' · 点击更换':' · 点击或拖入更换'));
-  dropFeedback('');refreshControls();
-  workspace?.save();
+function showFrame(file,last){
+  const thumb=$(last?'lastThumb':'thumb'),name=$(last?'lastImageLabel':'imageLabel');
+  if(thumb.src)URL.revokeObjectURL(thumb.src);
+  if(file)thumb.src=URL.createObjectURL(file);
+  else thumb.removeAttribute('src');
+  thumb.hidden=name.hidden=!file;
+  name.textContent=name.title=file?.name||'';
 }
-$('clearFrame').onclick=()=>{
-  if($('clearFrame').disabled)return;
-  if($('thumb').src)URL.revokeObjectURL($('thumb').src);
-  $('thumb').removeAttribute('src');$('thumb').hidden=true;
-  $('image').value='';pending=null;frame='';legacyFrame=false;
+function changeFrames(first,end){
+  if(first!==pending){
+    pending=first;frame='';legacyFrame=!!first&&!supportsDrop(current);
+    showFrame(first,false);
+  }else if(!first&&frame){
+    frame='';legacyFrame=false;showFrame(null,false);
+  }
+  if(end!==lastPending){
+    lastPending=end;
+    showFrame(end,true);
+  }
   dropFeedback('');refreshControls();workspace?.save();
+}
+function checkFrame(file){
+  if(browserMedia(file).kind!=='image')throw Error('请为首帧和尾帧选择图片文件。');
+}
+function setFrame(file,last=false){
+  checkFrame(file);
+  if(last)changeFrames(pending,file);
+  else changeFrames(file,lastPending);
+}
+$('pickFrame').onclick=()=>$('image').click();
+$('pickLastFrame').onclick=()=>$('lastImage').click();
+$('clearFrame').onclick=()=>{
+  if(!$('clearFrame').disabled)changeFrames(null,lastPending);
 };
-function acceptDrop(data){
+$('clearLastFrame').onclick=()=>{
+  if(!$('clearLastFrame').disabled)changeFrames(pending,null);
+};
+$('swapFrames').onclick=()=>{
+  if(!$('swapFrames').disabled)changeFrames(lastPending,pending);
+};
+function lastDropTarget(event){
+  if(event.target?.closest?.('#lastSlot'))return true;
+  if(event.target?.closest?.('#firstSlot'))return false;
+  return supportsEndFrame(current)&&!!pending&&!lastPending;
+}
+function acceptDrop(data,last=false){
   const problem=dropProblem();
   if(problem)throw Error(problem);
   const files=Array.from(data.files);
   if(!files.length||Array.from(data.items||[]).some(item=>item.webkitGetAsEntry?.()?.isDirectory))
     throw Error('请直接拖入素材文件，不支持文件夹。');
   if(mode==='i2v'){
-    if(files.length!==1)throw Error('图生视频仅接受一张首帧图片。多张图片请使用「参考生成」。');
-    setFrame(files[0]);return;
+    if((files.length>1||last)&&!supportsEndFrame(current))throw Error(lastUnavailable);
+    if(files.length>2)throw Error('图生视频最多使用一张首帧和一张尾帧。更多图片请使用「参考生成」。');
+    if(files.length===2){
+      // Validate both files before replacing either endpoint.
+      files.forEach(checkFrame);
+      changeFrames(files[0],files[1]);
+    }else setFrame(files[0],last);
+    return;
   }
   // Only R2V accepts audio. Validate the batch before changing mode or any selected files.
-  if(files.length>refLimits.image+refLimits.video+(audioDrop(current)?1:0))
-    throw Error(audioDrop(current)?'最多可选 4 张图片、1 段视频和 1 段参考音频。':'最多可选 4 张图片和 1 段视频。');
+  if(files.length>imageLimit()+1+(audioDrop(current)?1:0))throw Error(tooManyReferences(imageLimit()));
   const items=files.map(browserMedia);
   const audio=items.filter(r=>r.kind==='audio'),visual=items.filter(r=>r.kind!=='audio');
   if(audio.length>1)throw Error('一次只能添加 1 段参考音频。');
@@ -967,13 +1054,21 @@ function isFileDrag(data){
   return !!data&&(data.files?.length||Array.from(data.types||[]).includes('Files')||
     Array.from(data.items||[]).some(item=>item.kind==='file'));
 }
-function hideDrop(){$('dropOverlay').hidden=true}
+function hideDrop(){
+  $('dropOverlay').hidden=true;
+  $('firstSlot').classList.remove('target');
+  $('lastSlot').classList.remove('target');
+}
 function showDrop(event){
   if(!isFileDrag(event.dataTransfer))return;
   event.preventDefault();
-  const problem=dropProblem();
+  const frameMode=mode==='i2v',last=frameMode&&lastDropTarget(event);
+  const both=frameMode&&Array.from(event.dataTransfer.items||[]).filter(item=>item.kind==='file').length===2;
+  const problem=dropProblem()||((last||both)&&!supportsEndFrame(current)?lastUnavailable:'');
   event.dataTransfer.dropEffect=problem?'none':'copy';
-  const label=problem||(mode==='i2v'?'松开以更换首帧 · 仅限一张图片':
+  $('firstSlot').classList.toggle('target',!problem&&frameMode&&(both||!last));
+  $('lastSlot').classList.toggle('target',!problem&&(both||last));
+  const label=problem||(frameMode?(both?'松开以设置首帧和尾帧':last?'松开以设置尾帧':'松开以设置首帧'):
     audioDrop(current)?'松开以添加参考图片、视频或音频':
     mode==='r2v'?'松开以添加参考图片或视频':'松开以切换到「参考生成」并添加素材');
   if($('dropLabel').textContent!==label)put('dropLabel',label);
@@ -989,7 +1084,7 @@ document.addEventListener('drop',event=>{
   hideDrop();
   if(!isFileDrag(event.dataTransfer))return;
   event.preventDefault();
-  try{acceptDrop(event.dataTransfer)}
+  try{acceptDrop(event.dataTransfer,lastDropTarget(event))}
   catch(e){dropFeedback(e.message,true)}
 },true);
 window.addEventListener('pagehide',event=>{
@@ -998,7 +1093,7 @@ window.addEventListener('pagehide',event=>{
   hideDrop();
   if(event.persisted)return;
   refs.forEach(releaseRef);
-  if($('thumb').src)URL.revokeObjectURL($('thumb').src);
+  for(const id of ['thumb','lastThumb'])if($(id).src)URL.revokeObjectURL($(id).src);
 });
 function duration(ms){
   const seconds=Math.max(0,Math.round(ms/1000));
@@ -1488,7 +1583,7 @@ function refreshSpark(s){
     keep.disabled=!enabled;
     $('sparkUpgrade').hidden=true;
     $('sparkHint').hidden=!enabled;
-    if(enabled)put('sparkHint',automatic?'当前采样设置或专家层 LoRA 使用自动分块。':
+    if(enabled)put('sparkHint',automatic?'当前素材或采样设置需要自动分块。':
       '自动管理 Spark 分块。需要全注意力时请关闭 Spark 加速。');
     return;
   }
@@ -1814,6 +1909,9 @@ function refreshControls(){
   if($('budgetHint').textContent!==hint)put('budgetHint',hint);
   $('budgetLine').hidden=!job?.budgetLine;
   put('budgetLine',job?.budgetLine||'');
+  const actual=job?.effectiveExpertChunk;
+  $('expertChunkReport').hidden=!(actual>0);
+  if(actual>0)put('expertChunkReport','专家分块 · '+(job.expertChunk?'请求 '+job.expertChunk+' 行':'自动')+' · 实际 '+actual+' 行');
   const missingAudio=p.audio&&(!s.audio||(!fitq&&!s.python));
   const missing=!m.ok||!s.encoder||!s.turbo||!s.ffmpeg||s.cudaReady===false||missingAudio||(mode==='i2v'&&(!s.image||!s.python));
   const restricted=locked||doing||!!engineIssue||!!pickingOutput||!!pickingRef||savingOutput||!!refIssue||!!audioIssue||!!frameIssue||!!loraIssue||missing||!s.checker||!p.prompt.trim()||(mode==='i2v'&&!pending&&!frame);
@@ -1873,7 +1971,7 @@ async function refresh(force=false,jobOnly=false){
     await workspace?.restore();
     refreshControls();
   }catch(e){
-    current=null;$('modelHint').hidden=$('upstreamOptions').hidden=$('fitqOptions').hidden=true;syncPreview(null);refreshOutput(null);refreshRtx();showReserve(0,0);showRetry(null);put('budgetPreview','连接恢复后重新估算预算。');notify('本地服务不可用。'+e.message);
+    current=null;syncExpertChunk(null,true);$('modelHint').hidden=$('upstreamOptions').hidden=$('fitqOptions').hidden=true;syncPreview(null);refreshOutput(null);refreshRtx();showReserve(0,0);showRetry(null);put('budgetPreview','连接恢复后重新估算预算。');notify('本地服务不可用。'+e.message);
     $('refBox').disabled=$('refMode').disabled=true;refreshDrop(null);refreshAudioRef(null);
     document.title='连接中断 · '+studioTitle;put('health','连接中断');
     $('check').disabled=$('render').disabled=true;
@@ -1900,10 +1998,14 @@ async function start(action){
       if(issue)throw Error(issue);
       p.prompt=wireTags(p.prompt);
       for(const ref of refs)if(ref.file)files.push(ref.file);
-    }else if(p.mode==='i2v'&&pending){
-      if(supportsDrop(current)){
+    }else if(p.mode==='i2v'){
+      const issue=frameIssueFor(current);
+      if(issue)throw Error(issue);
+      if(!pending&&!frame)throw Error('请选择首帧图片。');
+      if(pending&&supportsDrop(current)){
         p.frame='';p.frameDrop=dropInfo(pending);files.push(pending);
-      }else{
+        if(lastPending)files.push(lastPending);
+      }else if(pending){
         if(!legacyFrame)throw Error('当前服务不支持拖入的首帧，请重新选择图片。');
         const file=pending;
         const upload=await api('/api/upload?name='+encodeURIComponent('frame.'+file.name.split('.').pop()),file,true);
@@ -1973,11 +2075,11 @@ const syncPromptSplit=globalThis.studioPromptSplit?.bind({
     supportsAdvanced(current)?'请选择自动或手动分窗。':'当前模式仅支持单窗。'
 });
 $('prompt').addEventListener('input',()=>{refMessage=''});
-$('image').onchange=()=>{
-  const input=$('image'),file=input.files[0];
+for(const id of ['image','lastImage'])$(id).onchange=()=>{
+  const input=$(id),file=input.files[0];
   input.value='';
   if(!file||input.disabled||mode!=='i2v')return;
-  try{setFrame(file)}catch(e){dropFeedback(e.message,true)}
+  try{setFrame(file,id==='lastImage')}catch(e){dropFeedback(e.message,true)}
 };
 $('example').onclick=()=>{if(!$('prompt').value.trim()||confirmStudio('用示例替换现有提示词？')){
   const reference=refCount('image')?'保留 @图片1 中主体的外观。':'保持主体外观一致。';
@@ -1989,7 +2091,7 @@ $('example').onclick=()=>{if(!$('prompt').value.trim()||confirmStudio('用示例
 $('random').onclick=()=>{$('seed').value=crypto.getRandomValues(new Uint32Array(1))[0]};
 $('seconds').addEventListener('input',()=>{longWindowSeconds=null});
 $('topk').addEventListener('input',()=>{compatTopk=null});
-for(const id of [...ids,...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
+for(const id of [...ids,'expertChunk',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
 $('trySmall').onclick=()=>{
   $('res').value='360p';$('seconds').value='1';$('fps').value='12.5';
   $('compareNote').hidden=true;refreshControls();
@@ -2017,7 +2119,7 @@ window.modelLibrary.bind(async()=>{
 });
 // Only editable values belong in the draft. Job IDs, progress, transfer
 // operations, dialogs, output-directory edits and temporary URLs never do.
-const draftFields=[...ids,...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap',
+const draftFields=[...ids,'expertChunk',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap',
   'sampler','fitqSampler','stepCache','resumeEnabled','resumeId','lora','loraStrength','refiner',
   'refinerSource','refinerModel','refinerScale','refinerNoise','rtxAuto','rtxRefiner','refPath','audioRefPath'];
 const draftPanels=['samplingPanel','details','pathsPanel'];
@@ -2033,7 +2135,8 @@ function captureWorkspace(keep){
   return {mode,fields,panels:draftPanels.filter(id=>$(id).open),historyLimit,
     published:current?.job?.url||current?.job?.rtx?.sourceUrl||'',
     output:outputUrls.has(preview)?preview:'',animation:{...previewChoice},rememberedFps,
-    first:pending?keep(pending):null,refs:refs.map(item),sound:audioRef?item(audioRef):null,
+    first:pending?keep(pending):null,last:lastPending?keep(lastPending):null,
+    refs:refs.map(item),sound:audioRef?item(audioRef):null,
     previousAudio,referenceOutput,explicitSpark,savedStepCache,savedRefiner,compatTopk,longWindowSeconds};
 }
 function applyWorkspace(data,resolveFile){
@@ -2073,10 +2176,13 @@ function applyWorkspace(data,resolveFile){
     return ref;
   }
   const unavailable=new Set();
-  for(const item of Array.isArray(data.refs)?data.refs.slice(0,5):[]){
+  const previousRefs=Array.isArray(data.refs)?data.refs:[];
+  if(previousRefs.length>51)missing=true;
+  for(const item of previousRefs.slice(0,51)){
     // If an image is missing, never shift a later tag onto a different image.
     if(unavailable.has(item?.kind))continue;
-    try{addRefs([restoreItem(item)])}catch{missing=true;unavailable.add(item?.kind)}
+    // Preserve the user's full selection across model changes. Validate the active limit at submission.
+    try{addRefs([restoreItem(item)],50)}catch{missing=true;unavailable.add(item?.kind)}
   }
   if(data.sound){
     try{
@@ -2095,6 +2201,9 @@ function applyWorkspace(data,resolveFile){
   if($('refiner').checked){assign('refinerSource');assign('refinerModel')}
   if(data.first){
     try{setFrame(resolveFile(data.first))}catch{missing=true}
+  }
+  if(data.last){
+    try{setFrame(resolveFile(data.last),true)}catch{missing=true}
   }
   if(refs.length)drawRefs();
   for(const id of draftPanels)$(id).open=Array.isArray(data.panels)&&data.panels.includes(id);

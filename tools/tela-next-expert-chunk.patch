@@ -1,0 +1,114 @@
+--- a/native/src/models/magi2/studio_vram.h
++++ b/native/src/models/magi2/studio_vram.h
+@@ -49,11 +49,28 @@
+   }
+ };
+ 
++// Requested maximum for expert batches. Only exact strings are accepted.
++constexpr int expert_request(std::string_view value) noexcept {
++  return value == "1024" ? 1024 : value == "2048" ? 2048 :
++         value == "4096" ? 4096 : value == "8192" ? 8192 : 0;
++}
++
++constexpr int smaller_expert_request(int request, int rows) noexcept {
++  if (request <= 1024 || rows <= 1024) return 0;
++  int n = request / 2;
++  while (n > 1024 && n >= rows) n /= 2;
++  return n;
++}
++
+ struct Chunks { int tokens, experts; };
+-constexpr Chunks chunks(std::size_t free, int rows, int tokens, int experts, int attempt) noexcept {
++constexpr Chunks chunks(std::size_t free, int rows, int tokens, int experts, int attempt,
++                        int request = 0, bool auto_budget = true) noexcept {
+   const int limit = attempt >= 2 ? 256 : attempt == 1 ? 512 :
+       (free <= 8192 * mib || rows >= 65536) ? 1024 :
+       (free <= 16384 * mib || rows >= 24576) ? 2048 : 4096;
++  // Retain the current dense batch. Emergency retries always win.
++  if (request > 0 && attempt == 0)
++    return {auto_budget ? std::min(tokens, limit) : tokens, std::min(request, rows)};
+   return {std::min(tokens, limit), std::min(experts, limit)};
+ }
+ }  // namespace tela::models::magi2::studio_vram
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -2344,10 +2344,12 @@
+     using namespace studio_vram;
+     const auto fixed = checked::add(step, sampler);
+     const auto hint = dit_.make_vram_plan(wl, checked::add(fixed, hessian), vram_mapped_bytes(), budget);
+-    // The workbench uses one cold layout per render. Preserve the native
+-    // manual, calibration and already-loaded API paths.
++    // Per-job expert batches use the existing measured workspace preflight
++    // under either VRAM budget. Preserve legacy paths without an override.
+     const auto requested = vram::studio_floor(0);
+-    if (!requested || hessian || dit_.is_loaded()) {
++    const int requested_experts = os::env_var("TELA_STUDIO_PROGRESS") == "1"
++        ? expert_request(os::env_var("TELA_STUDIO_MOE_CHUNK_ROWS")) : 0;
++    if ((!requested && !requested_experts) || hessian || dit_.is_loaded()) {
+       prepare_dit(hint, budget, restore_ms, stream);
+       return hint;
+     }
+@@ -2368,6 +2370,14 @@
+     const int rows = std::max(wl.total_rows, wl.uncond_total_rows);
+     const int normal = pick_dense_token_chunk(rows, cfg_.hidden, profile_.facts.l2, profile_.facts.sms, wl.qkv_chunk);
+     int level = emergency ? 2 : 0;
++    int expert_rows = requested_experts;
++    const auto reduce_experts = [&]() {
++      if (level != 0) return false;
++      const int smaller = smaller_expert_request(expert_rows, rows);
++      if (!smaller) return false;
++      expert_rows = smaller;
++      return true;
++    };
+     int reductions = 0;
+     for (;;) {
+       throw_if_cancelled(cancel_flag_);
+@@ -2380,15 +2390,17 @@
+       const auto free = free_now();
+       const auto pool = std::min(pool_now(), left(free, guard.target));
+       auto vp = hint;
+-      const auto batch = chunks(free, rows, normal, vp.moe_token_chunk, level);
++      const auto batch = chunks(free, rows, normal, vp.moe_token_chunk, level, expert_rows, requested != 0);
+       // An explicit "off" remains off. Otherwise propagate the measured
+       // limit into both the single-window and the windowed forward calls.
+-      if (wl.qkv_chunk >= 0) wl.qkv_chunk = batch.tokens;
++      if (wl.qkv_chunk >= 0 && (requested || level)) wl.qkv_chunk = batch.tokens;
+       vp.moe_token_chunk = batch.experts;
+       if (level || reductions) vp.ring_slots = 0;  // minimum allowed by the checkpoint
+       std::size_t work = fixed;
+       if (!dit_.try_stage_workspace(wl, windows, vp, pool, work, loras_, stream) ||
+           !step_arena_.try_resize(step) || !sampler_arena_.try_resize(sampler)) {
++        // Reduce only the expert batch before attempting smaller dense chunks.
++        if (reduce_experts()) continue;
+         if (level < 2) {
+           ++level;
+           report("retry", free_now(), 0, 0);
+@@ -2409,8 +2421,11 @@
+       vp.peak_bytes = checked::add(work, vp.weight_vram_target);
+       write_stderr_locked(std::format("[magi2.auto] reserve_mib={} free_mib={} workspace_mib={} weight_budget_mib={}\n",
+                                       guard.target / mib, free / mib, (work + mib - 1) / mib, vp.weight_vram_target / mib));
+-      write_stderr_locked(std::format("[magi2.chunks] tokens={} experts={} rows={}\n",
+-                                      wl.qkv_chunk < 0 ? rows : batch.tokens, batch.experts, rows));
++      const auto report_chunks = [&]() {
++        write_stderr_locked(std::format("[magi2.chunks] tokens={} experts={} rows={}\n",
++                                        wl.qkv_chunk < 0 ? rows : batch.tokens, batch.experts, rows));
++      };
++      if (!requested_experts) report_chunks();
+       throw_if_cancelled(cancel_flag_);
+       try {
+         prepare_dit(vp, budget, restore_ms, stream, true);
+@@ -2434,12 +2449,14 @@
+         after = free_now();
+       }
+       if (!guard.rebalance(after, resident)) {
++        if (requested_experts) report_chunks();
+         report("ready", after, resident, pinned);
+         undo.dismiss();
+         return vp;
+       }
+       report("retry", after, resident, pinned);
+       if (!resident || reductions >= 2) {
++        if (reduce_experts()) continue;
+         throw std::runtime_error("magi2: sampling VRAM insufficient during weight placement");
+       }
+       cap = ++reductions == 1 ? guard.smaller_budget(resident, after) : 0;

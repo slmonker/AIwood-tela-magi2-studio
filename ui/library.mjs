@@ -1,3 +1,4 @@
+import {maxReferenceImages} from './upstream.mjs';
 import {modelLabels,modelRoles,inspectMain} from './quant.mjs';
 import {readGGUF} from './gguf.mjs';
 import {fitqManifest,isFitqManifest,isFitqPart,inspectFitq,inspectFitqSingle} from './fitq-library.mjs';
@@ -622,7 +623,7 @@ export async function pickReference(kind,multiple=false,signal,lang){
   const result=await chooseLocal('file','',filter,many,signal,lang);
   if(many){
     const paths=result.path?result.path.split('\n').map(file=>referencePath(kind,file)):[];
-    if(paths.length>4)fail('一次最多选择 4 张图片。');
+    if(paths.length>maxReferenceImages)fail('一次最多选择 '+maxReferenceImages+' 张图片。');
     return {paths};
   }
   return {path:result.path?referencePath(kind,result.path):''};
@@ -673,7 +674,7 @@ async function chooseLocal(kind,start,filter,multiple,signal,lang){
   picking=true;
   try{
     const {stdout}=await exec(shell,['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],
-      {windowsHide:true,signal,timeout:120000,maxBuffer:32768,env:{...previewEnv(process.env),TELA_PICK_DIR:isDir(dir)?dir:'',
+      {windowsHide:true,signal,timeout:120000,maxBuffer:multiple?512*1024:32768,env:{...previewEnv(process.env),TELA_PICK_DIR:isDir(dir)?dir:'',
         TELA_PICK_FILTER:filter}});
     return {path:Buffer.from(stdout.trim(),'base64').toString('utf8')};
   }catch{

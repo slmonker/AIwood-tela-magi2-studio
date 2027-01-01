@@ -55,6 +55,7 @@ async function identity(id,p,f,raw,j){
     key([path.resolve(file).toLowerCase(),info.size,info.mtimeMs]);
   }
   const refs=p.mode==='i2v'?[{kind:'first',path:f.image}]:[...p.refs];
+  if(p.mode==='i2v'&&f.lastImage)refs.push({kind:'last',path:f.lastImage});
   if(p.audioRef)refs.push({kind:'audio',path:p.audioRef});
   for(const ref of refs){
     const digest=crypto.createHash('sha256');

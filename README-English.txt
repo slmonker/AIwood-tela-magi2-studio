@@ -2,8 +2,19 @@ AIwood · Tela MAGI-2 Studio  |  Windows x64
 
 Extract all files and run Start-Studio.cmd. See README.en.md for setup and licenses. Supply your own model weights and runtime dependencies.
 
+2027.01.02  ·  Windows standard edition
 
-This build fixes an audio decode failure when windowed generation uses shared tensors in the EAR audio model. Keep your existing weights. Test a short clip with audio before a long run. Automatic windowing does not save a sampling checkpoint. Failed jobs need a fresh render.
+Open Sampling and memory and choose Expert chunk. Auto keeps the original policy. For a manual limit, choose 1024, 2048, 4096 or 8192 rows per expert batch. Try 2048 first. Larger batches can improve speed but require more workspace. Check the log for the requested and actual sizes. Memory pressure or a short input can reduce the batch size. This setting is unavailable for FITQ.
+
+Compared with 1024 rows, the standard MAGI-2 expert workspace budget increases by about 58–90 MiB at 2048, 174–270 MiB at 4096 and 407–631 MiB at 8192. Total VRAM use also depends on cached weights and task size. For comparisons, keep the prompt, seed and all other settings fixed. Start a fresh render and compare matching dense and Spark steps separately.
+
+First and last frames and multiple references
+
+- In Image to Video, select a first frame on the left and an optional last frame on the right. You can drop two images together and swap them using the center arrows. The model uses these images to guide the start and end, so decoded frames may differ slightly from the inputs.
+- For reference generation, W4A8, INT8 and other compatible models accept up to 50 images plus one video and one optional audio clip. Use @image1 through @image50 in the prompt. Memory usage grows with the number of references. Start with a few images and run a preflight.
+- Older QTIP and E8P formats accept only a first frame and up to four reference images. FITQ 1.35 supports text to video only. Check the counter when changing models.
+
+This build includes the fix for an audio decode failure when windowed generation uses shared tensors in the EAR audio model. Keep your existing weights. Test a short clip with audio before a long run. Automatic windowing does not save a sampling checkpoint. Failed jobs need a fresh render.
 
 Getting started
 1. Extract the whole folder to a writable location. The package does not include model weights. Use 64-bit Windows with Node.js 18 or later, Python 3.11 or later, NVIDIA drivers, the CUDA 12 runtime, FFmpeg and FFprobe.

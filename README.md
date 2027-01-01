@@ -4,7 +4,9 @@
 
 在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-**[下载 Windows x64 普通版 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**2027.01.02 更新**　[专家分块与显存估算](#专家分块) · [首尾帧与多图参考](#首尾帧与多图参考)
+
+**[下载 Windows x64 普通版 · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
 **模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
 
@@ -43,6 +45,25 @@
   </tr>
 </table>
 
+## 专家分块
+
+在 **采样与内存设置 → 专家分块** 中，默认的「自动」沿用原有策略。手动值限制每批专家计算处理的最大行数。先试 2048 行，显存有余量再逐档提高。分块越大，工作区通常需要越多显存，实际速度取决于任务和硬件。
+
+| 每批行数上限 | 相对 1024 行预计多用的工作区显存 |
+| ---: | ---: |
+| 1024 | 基准 |
+| 2048 | 58–90 MiB |
+| 4096 | 174–270 MiB |
+| 8192 | 407–631 MiB |
+
+运行日志会显示请求值和实际值。显存余量不足或任务行数较少时，实际值可能更低。表中只估算专家工作区，整机显存峰值还受权重缓存、分辨率和帧数影响。FITQ 独立流程不提供这项设置。
+
+## 首尾帧与多图参考
+
+- **图生视频** 左侧选择首帧，右侧可选尾帧。也可以同时拖入两张图片，点击中间的交换按钮调整顺序。首尾图会送入模型引导起止画面，解码结果可能与输入图片略有差异。
+- **参考生成** 支持 W4A8、INT8 等模型最多 50 张图片，可配 1 段视频和 1 段独立音频。点击标签插入 @图片1 至 @图片50。实际可用数量还受显存、内存和视频规格影响，建议先用少量图片预检。
+- QTIP、E8P 旧格式仅支持单首帧，最多 4 张参考图片。FITQ 1.35 仅支持文生视频。切换模型后以界面计数为准。
+
 ## 第一次出片
 
 <details>
@@ -51,10 +72,10 @@
 在下载目录打开 PowerShell，运行以下命令。结果应与下方数值一致，大小写不限。
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270101.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102.zip).Hash
 ```
 
-`d73a44cea7b308e90f284b878ed1d1c193ceae66cad7a6ebb55405d095f61484`
+`bc4c26f0bb9b418489e532175388dcad7557be6ad46b96857e3f631a36c1cd2c`
 
 </details>
 
@@ -105,7 +126,7 @@
 **[魔搭下载 VOVR 权重](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)**　·　[夸克网盘备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[SHA-256 校验清单](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
 - **VOVR 离线版 R2** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
-- **本页的 147.7 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
+- **本页的 141.6 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
 
 **工作台放置位置**　找到 `启动工作台.cmd` 所在的文件夹，将下载的 `.safetensors` 文件直接放入它下面的 `VOVR\models\`。魔搭和网盘按 ComfyUI 分类存放文件，复制到工作台时只取文件本身，跳过 `diffusion_models`、`vae`、`clip_vision` 等子目录。盘符可以自选，文件名保持不变。
 
@@ -132,6 +153,13 @@ AIwood-MAGI2-VOVR/
 **使用 2× 超清**　重启工作台，从「本地作品」选择一条成片，在播放器下方点击 **VOVR Studio 2× → 一键超清**。工作台会先确认生成、精修和补帧进程已退出，再检查可用显存。超清版宽高各翻倍，保留原声和帧率，以 `_vovr2x.mp4` 结尾，和原片保存在同一目录。
 
 感谢 [PolyU-VCLab 的 VOVR 团队](https://github.com/PolyU-VCLab/VOVR) 和 [Meta DINOv2 团队](https://github.com/facebookresearch/dinov2)。
+
+<details>
+<summary>从源码重建专家分块功能</summary>
+
+按[使用说明](使用说明.md)分别准备两套引擎的源码并应用原有补丁。最后为 `tela-next.exe` 应用 [tela-next-expert-chunk.patch](tools/tela-next-expert-chunk.patch)，为 `tela.exe` 应用 [tela-compat-expert-chunk.patch](tools/tela-compat-expert-chunk.patch)。对应的 CPU 测试位于 [next](tools/tela-next-expert-chunk-test.cpp) 和 [compat](tools/tela-compat-expert-chunk-test.cpp)。普通版 ZIP 已带两个编译好的引擎。
+
+</details>
 
 ## 致谢与分发
 

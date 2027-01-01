@@ -1,0 +1,154 @@
+diff --git a/native/src/models/magi2/memory_policy.h b/native/src/models/magi2/memory_policy.h
+--- a/native/src/models/magi2/memory_policy.h
++++ b/native/src/models/magi2/memory_policy.h
+@@ -53,6 +53,31 @@
+   std::size_t ring=0, tables=0;
+ };
+ 
++constexpr int studio_expert_rows(std::string_view value) noexcept {
++  return value=="1024" ? 1024 : value=="2048" ? 2048 :
++         value=="4096" ? 4096 : value=="8192" ? 8192 : 0;
++}
++
++// Zero means the exact original policy. User picks are valid only while
++// the measured workspace fits. Never expand a retry's emergency batch.
++template<class Plan>
++AutoCachePlan try_expert_rows(int requested, int total_rows, int row_limit, int attempt, bool retry, Plan plan) {
++  if (!requested) return plan(0);
++  int cap=retry || attempt>=2 ? 256 : attempt>0 ? 512 : requested;
++  if (row_limit>0 && row_limit<1024) cap=std::min(cap,row_limit);
++  if (total_rows<=0) return plan(0);
++  int previous=0;
++  for (;;) {
++    const int rows=std::min(total_rows,cap);
++    if (rows!=previous) {
++      auto candidate=plan(rows);
++      if (candidate.fits || cap<=256 || rows<=256) return candidate;
++      previous=rows;
++    }
++    cap/=2;
++  }
++}
++
+ // Plan against the exact contiguous prefix used by core::plan_tiers. Pieces
+ // are already aligned by build_layout(). No weight or pinned slab is touched.
+ // At fixed chunk size, removing resident pieces can only increase scratch
+@@ -60,7 +85,7 @@
+ template<class Measure>
+ AutoCachePlan auto_cache_plan(std::size_t available, std::span<const std::size_t> pieces,
+                               int ring_slots, Measure measure, std::optional<std::size_t> weight_limit = {},
+-                              int row_limit = 0) {
++                              int row_limit = 0, int expert_rows = 0) {
+   const auto n=pieces.size();
+   std::vector<std::size_t> prefix(n+1), suffix(n+1);
+   for (std::size_t i=0; i<n; ++i) {
+@@ -77,6 +102,9 @@
+       chunks.token_rows=std::min(chunks.token_rows,row_limit);
+       chunks.expert_rows=std::min(chunks.expert_rows,row_limit);
+     }
++    // Apply before measuring the working set. The token batch keeps
++    // its original limits and each tier still chooses its own cache prefix.
++    if (expert_rows > 0) chunks.expert_rows=expert_rows;
+     const auto threshold=(tier==9 ? 8 : tier==8 ? 3 : 0)*gib;
+     std::size_t k=count(std::min(available, weight_limit.value_or(available)));
+     for (;;) {
+diff --git a/native/src/models/magi2/dit.h b/native/src/models/magi2/dit.h
+--- a/native/src/models/magi2/dit.h
++++ b/native/src/models/magi2/dit.h
+@@ -112,7 +112,7 @@
+   bool rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream);
+   AutoCachePlan plan_cache(std::size_t available, int total_rows, std::array<int, 3> sizes,
+                            bool spark_enabled, bool grouped, int target_video_rows,
+-                           std::optional<std::size_t> weight_limit, int row_limit=0) const;
++                           std::optional<std::size_t> weight_limit, int row_limit=0, int expert_rows=0) const;
+   void clear_cache(bool keep_host=false) noexcept;
+   bool prepare_cache_workspace(const AutoCachePlan& plan);
+   void apply_cache(const AutoCachePlan& plan, CacheGuard& guard, cudaStream_t stream);
+diff --git a/native/src/models/magi2/dit.cpp b/native/src/models/magi2/dit.cpp
+--- a/native/src/models/magi2/dit.cpp
++++ b/native/src/models/magi2/dit.cpp
+@@ -573,7 +573,7 @@
+ 
+ AutoCachePlan Dit::plan_cache(std::size_t available, int total_rows, std::array<int, 3> sizes,
+                               bool spark_enabled, bool grouped, int target_video_rows,
+-                              std::optional<std::size_t> weight_limit, int row_limit) const {
++                              std::optional<std::size_t> weight_limit, int row_limit, int expert_rows) const {
+   TELA_CHECK(loaded_, "magi2 dit: plan_cache called before load");
+   ForwardInput dry{};
+   dry.total_rows = dry.valid_rows = total_rows;
+@@ -592,7 +592,7 @@
+     execute_forward(m, dry, nullptr, nullptr, &layout);
+     const auto scratch = std::max(m.total_bytes(k_align), scratch_arena_.capacity());
+     return checked::add(scratch, std::max(tables, spark_perm_arena_.capacity()));
+-  }, weight_limit, row_limit);
++  }, weight_limit, row_limit, expert_rows);
+   result.tables = std::max(tables, spark_perm_arena_.capacity());
+   return result;
+ }
+diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipeline.cpp
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -939,6 +939,7 @@
+       std::optional<std::size_t> weight_limit = auto_reserve_ ? std::nullopt : vram_budget_;
+       if (retry_) weight_limit=0;
+       CacheGuard guard{target,steady};
++      const int requested_experts=studio_expert_rows(os::env_var("TELA_STUDIO_MOE_CHUNK_ROWS"));
+       int batch_retry=0;
+       for (int pass=0;; ++pass) {
+         throw_if_cancelled(cancel_flag_);
+@@ -952,15 +953,21 @@
+         auto reserve = target;
+         auto usable = std::min(pool,vram::sat_sub(free,checked::add(reserve,std::size_t{256}<<20)));
+         const int limit = auto_reserve_ ? auto_row_limit(free,total_rows,batch_retry,retry_) : 0;
+-        auto plan = dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,limit);
++        const auto plan_for = [&](int token_limit) {
++          return try_expert_rows(requested_experts,total_rows,token_limit,batch_retry,retry_,[&](int expert_rows) {
++            return dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,
++                                   weight_limit,token_limit,expert_rows);
++          });
++        };
++        auto plan = plan_for(limit);
+         if (auto_reserve_ && !retry_ && batch_retry==0 && limit>0 && plan.fits) {
+-          const auto wide=dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,0);
++          const auto wide=plan_for(0);
+           if (prefer_wide(plan,wide,usable)) plan=wide;
+         }
+         if (auto_reserve_ && !plan.fits && limit!=256) {
+           for (int rows : {512,256}) {
+             if (limit && rows>=limit) continue;
+-            plan = dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,rows);
++            plan = plan_for(rows);
+             if (plan.fits) break;
+           }
+         }
+@@ -969,7 +976,7 @@
+           // headroom after trying smaller inner batches at the full target.
+           reserve = steady;
+           usable = std::min(pool,vram::sat_sub(free,reserve));
+-          plan = dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,auto_reserve_?256:0);
++          plan = plan_for(auto_reserve_?256:0);
+         }
+         if (!plan.fits) {
+           throw std::runtime_error("magi2: sampling VRAM insufficient, need " +
+@@ -983,10 +990,10 @@
+                             " free_mib="+std::to_string(free>>20)+
+                             " workspace_mib="+std::to_string((plan.workspace+1048575)>>20)+
+                             " weight_budget_mib="+std::to_string(plan.weights>>20)+"\n");
+-        if (auto_reserve_) write_stderr_locked("[magi2.chunks] tokens="+std::to_string(plan.chunks.token_rows)+
++        if (auto_reserve_ || requested_experts) write_stderr_locked("[magi2.chunks] tokens="+std::to_string(plan.chunks.token_rows)+
+              " experts="+std::to_string(plan.chunks.expert_rows)+" rows="+std::to_string(total_rows)+"\n");
+         if (!dit_.prepare_cache_workspace(plan)) {
+-          if (pass >= (auto_reserve_?3:2) || (!plan.weights && batch_retry>=2) || (!auto_reserve_ && !plan.weights)) {
++          if (pass >= (auto_reserve_?3:2) || (!plan.weights && batch_retry>=2) || (!auto_reserve_ && !plan.weights && (!requested_experts || plan.chunks.expert_rows<=256))) {
+             dit_.clear_cache();
+             throw std::runtime_error("magi2: sampling VRAM insufficient for streaming workspace. Reduce resolution, duration, fps or references.");
+           }
+@@ -1004,7 +1011,7 @@
+               report_vram(device_, "ready", weights.vram_mapped_bytes(), weights.tier1_pinned_bytes()));
+           if (guard.rebalance(ready,plan.weights!=0)) throw CachePressure{reserve-ready};
+         } catch (const CachePressure& pressure) {
+-          if (pass>=(auto_reserve_?3:2) || !plan.weights)
++          if (pass>=(auto_reserve_?3:2) || (!plan.weights && (!requested_experts || plan.chunks.expert_rows<=256)))
+             throw std::runtime_error("magi2: sampling VRAM insufficient during weight placement.");
+           // A measured miss can usually be fixed by moving one or a few
+           // pieces. Preserve throughput unless allocations actually failed.

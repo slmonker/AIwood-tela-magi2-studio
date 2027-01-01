@@ -1,6 +1,6 @@
 import './public/budget.js';
 import {dualStatus,setDual,dualLine} from './dual-disk.mjs';
-import {normalizeUpstream,upstreamArgs,upstreamInfo} from './upstream.mjs';
+import {normalizeUpstream,upstreamArgs,upstreamInfo,compatImageLimit,imageLimit,maxReferenceImages,useExtendedInput} from './upstream.mjs';
 import {fitqInfo,normalizeFitq,fitqRun,fitqProgress} from './fitq.mjs';
 import {checkpointStore} from './resume.mjs';
 import path from 'node:path';
@@ -31,6 +31,53 @@ const fail = m=>{throw new Error(m)};
 const one = (x, options)=> options.includes(x) ? x : fail('不支持的参数 '+String(x).slice(0,40));
 const file = f=>{try{return fs.statSync(f).isFile()}catch{return false}};
 const gb=1024**3;
+const expertChunkKey='TELA_STUDIO_MOE_CHUNK_ROWS';
+function expertRows(value=0,engine){
+  if(![0,1024,2048,4096,8192].includes(value))fail('专家分块只支持自动、1024、2048、4096 或 8192 行。');
+  if(value&&engine==='fitq')fail('FITQ 不支持手动专家分块，请选择自动。');
+  return value;
+}
+// The two Windows engines have the same version tag. Check their own .rdata
+// strings separately and skip the much larger embedded CUDA binaries.
+function hasExpertOption(exe,size){
+  const fd=fs.openSync(exe,'r');
+  try{
+    const hdr=Buffer.alloc(4096),n=fs.readSync(fd,hdr,0,hdr.length,0);
+    if(n<64||hdr.readUInt16LE(0)!==0x5a4d)return false;
+    const pe=hdr.readUInt32LE(60);
+    if(pe+24>n||hdr.readUInt32LE(pe)!==0x4550)return false;
+    const count=hdr.readUInt16LE(pe+6),table=pe+24+hdr.readUInt16LE(pe+20);
+    for(let i=0;i<count;i++){
+      const row=table+i*40;
+      if(row+40>n)return false;
+      if(hdr.toString('latin1',row,row+8)!=='.rdata\0\0')continue;
+      const start=hdr.readUInt32LE(row+20),end=start+hdr.readUInt32LE(row+16);
+      if(end>size)return false;
+      const buffer=Buffer.allocUnsafe(128*1024),marker=Buffer.from(expertChunkKey+'\0','ascii');
+      for(let pos=start;pos<end;pos+=buffer.length-marker.length+1){
+        const length=Math.min(end-pos,buffer.length);
+        if(fs.readSync(fd,buffer,0,length,pos)!==length)return false;
+        if(buffer.subarray(0,length).includes(marker))return true;
+      }
+    }
+    return false;
+  }finally{fs.closeSync(fd)}
+}
+function expertSupport(){
+  const cache=new Map();
+  return exe=>{
+    try{
+      const st=fs.statSync(exe,{bigint:true});
+      if(!st.isFile())return false;
+      const key=[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join('/');
+      const saved=cache.get(exe);
+      if(saved?.key===key)return saved.supported;
+      const supported=hasExpertOption(exe,Number(st.size));
+      cache.set(exe,{key,supported});
+      return supported;
+    }catch{return false}
+  };
+}
 function budget(value){
   if(value==='auto')return value;
   if(typeof value==='string'&&/^\d+$/.test(value))value=Number(value);
@@ -38,24 +85,31 @@ function budget(value){
   return value;
 }
 const auto={vram:'auto',ram:'auto'};
-export function normalizeRefs(refs,prompt=''){
-  if(!Array.isArray(refs)||refs.length<1||refs.length>5)
-    fail('参考生成至少需要一项素材，最多 4 张图片和 1 段视频。');
+export function normalizeRefs(refs,prompt='',limit=maxReferenceImages){
+  if(!Array.isArray(refs)||refs.length<1||refs.length>limit+1)
+    fail('参考生成至少需要一项素材，最多 '+limit+' 张图片和 1 段视频。');
   const totals={image:0,video:0};
   const items=Array.from(refs,r=>{
     const kind=r?.kind;
     if(kind!=='image'&&kind!=='video')fail('画面参考只接受图片或视频，请单独添加参考音频。');
     const local=referencePath(kind,r?.path);
-    if(++totals[kind]>(kind==='image'?4:1))fail('最多可选 4 张参考图片和 1 段参考视频。');
+    if(++totals[kind]>(kind==='image'?limit:1))fail('最多可选 '+limit+' 张参考图片和 1 段参考视频。');
     return {kind,path:local};
   });
   for(const [,name,n] of prompt.matchAll(/@(图片|视频)(\d+)/g)){
-    if(!/^[1-4]$/.test(n)||Number(n)>totals[name==='图片'?'image':'video'])
+    if(!/^[1-9]\d?$/.test(n)||Number(n)>totals[name==='图片'?'image':'video'])
       fail('提示词中的参考素材编号超出已选择的范围，请检查 @图片 和 @视频 标签。');
   }
   return items;
 }
 function checkMedia(input,mode,prompt){
+  if(input.frameDrop!==undefined||input.lastFrameDrop!==undefined)fail('请分别选择首帧和尾帧图片。');
+  if(input.lastFrame!==undefined&&input.lastFrame!==''){
+    if(mode!=='i2v')fail('尾帧仅支持图生视频。');
+    if(input.engine!=='upstream')fail('当前模型暂不支持尾帧，请更换模型或移除尾帧。');
+    if(typeof input.lastFrame!=='string'||!/^[-\w.]+\.(?:png|jpe?g|webp)$/i.test(input.lastFrame))
+      fail('请重新选择尾帧图片。');
+  }
   if(input.audioRefDrop!==undefined)fail('请在工作台内拖入参考音频。');
   if(input.audioRef!==undefined){
     if(mode!=='r2v')fail('参考音频仅支持参考生成。');
@@ -67,7 +121,7 @@ function checkMedia(input,mode,prompt){
     for(const [,n] of prompt.matchAll(/@音频(\d+)/g)){
       if(n!=='1'||!input.audioRef)fail('请先选择一段参考音频，并使用 @音频1。');
     }
-    return normalizeRefs(input.refs,prompt);
+    return normalizeRefs(input.refs,prompt,imageLimit(input));
   }
   if(input.refs!==undefined&&(!Array.isArray(input.refs)||input.refs.length))
     fail('请切换到「参考生成」使用参考素材。');
@@ -86,6 +140,7 @@ function acceleration(input){
   return {lora:path.win32.normalize(value),loraStrength:strength};
 }
 export function normalize(input) {
+  if(useExtendedInput(input))input={...input,engine:'upstream',sparkMode:'grouped'};
   const prompt=String(input.prompt??'').trim();
   if (!prompt || prompt.length>12000 || prompt.includes('\0')) fail('请输入 1 至 12000 个字符的提示词');
   const model=one(input.model,Object.keys(names)), mode=one(input.mode,['t2v','i2v','r2v']);
@@ -97,14 +152,15 @@ export function normalize(input) {
   if (!Number.isInteger(seed)||seed<0||seed>4294967295) fail('种子应在 0 到 4294967295 之间');
   const seconds=typeof input.seconds==='number'||typeof input.seconds==='string'?Number(input.seconds):NaN;
   if(input.engine!==undefined)one(input.engine,['compat','upstream','fitq']);
+  const expertChunk=expertRows(input.expertChunk,input.engine);
   const limit=input.engine==='upstream'?120:maxSeconds;
   if(!Number.isInteger(seconds)||seconds<1||seconds>limit)fail('生成时长应为 1 到 '+limit+' 秒的整数。');
   const sound=input.audioRef===undefined?{}:{audioRef:referencePath('audio',input.audioRef)};
   const params={model,mode,res,aspect,width,height,prompt,steps,seed,...sound,...acceleration(input),...previewSettings(input,steps),seconds,refine:settings(input,width,height),
     fps:one(Number(input.fps),[12.5,25]),vram:budget(input.vram),ram:budget(input.ram),
-    audio:input.audio===true,spark:input.spark===true,
+    audio:input.audio===true,spark:input.spark===true,expertChunk,
     sparkMode:one(input.sparkMode===undefined?'classic':input.sparkMode,['grouped','classic']),
-    topk:one(Number(input.topk??0.25),[0.25,0.3,0.4,0.5,1]),frame:String(input.frame||''),refs};
+    topk:one(Number(input.topk??0.25),[0.25,0.3,0.4,0.5,1]),frame:String(input.frame||''),...(input.lastFrame?{lastFrame:input.lastFrame,hasLastFrame:true}:{}),refs};
   if(input.engine==='fitq')return normalizeFitq(input,params);
   if(model==='fitq135')fail('FITQ 1.35 bpw 模型运行参数不匹配，请重新选择主模型。');
   return input.engine==='upstream'?normalizeUpstream(input,params):params;
@@ -123,7 +179,8 @@ export function nativeArgs(p,files,budgets=p) {
   if(lora)a.push('--lora',lora+':'+loraStrength+':branch');
   // RenderSpec normally embeds the command line, including local paths.
   if(lora||p.mode==='r2v')a.push('--metadata','none');
-  const refs=checkMedia(p,p.mode,p.prompt);
+  if(p.hasLastFrame||p.lastFrame)fail('当前模型暂不支持尾帧，请更换模型或移除尾帧。');
+  const refs=checkMedia({...p,engine:'compat'},p.mode,p.prompt);
   if(p.mode==='i2v') a.push('--video-vae',files.wan,'--ref',files.image);
   if(p.mode==='r2v'){
     if(!files.wan)fail('参考生成需要 Wan VAE。');
@@ -201,19 +258,19 @@ export function referenceProgress(job,line){
   if(!p||job.state!=='running'||job.cancelled||!['start','load','encode'].includes(p.phase))return false;
   const prior=p.references;
   if(prior?.rows)return false;
-  const source=/^\[magi2\.r2v\] source=([1-5])\/([1-5]) kind=(image|video) frames=(\d{1,6}) size=(\d{1,6})x(\d{1,6})$/.exec(line);
+  const source=/^\[magi2\.r2v\] source=([1-9]\d?)\/([1-9]\d?) kind=(image|video) frames=(\d{1,6}) size=(\d{1,6})x(\d{1,6})$/.exec(line);
   if(source){
     const [,i,n,kind,frames,w,h]=source;
-    if(+i>+n||+i<=(prior?.source||0)||(prior&&+n!==prior.total))return false;
+    if(+n>maxReferenceImages+1||+i>+n||+i<=(prior?.source||0)||(prior&&+n!==prior.total))return false;
     p.references={...prior,source:+i,total:+n,kind,frames:+frames,width:+w,height:+h};
     p.phase='encode';
     job.stage='正在编码参考素材 '+i+' / '+n+' · '+(kind==='image'?'图片':'视频')+(+w&&+h?' · '+w+' × '+h:'');
     return true;
   }
-  const summary=/^\[magi2\.r2v\] images=([0-4]) videos=([01]) rows=([1-9]\d{0,8})$/.exec(line);
+  const summary=/^\[magi2\.r2v\] images=(0|[1-9]\d?) videos=([01]) rows=([1-9]\d{0,8})$/.exec(line);
   if(!summary)return false;
   const [images,videos,rows]=summary.slice(1).map(Number),total=images+videos;
-  if(!total||(prior&&prior.total!==total))return false;
+  if(!total||images>maxReferenceImages||(prior&&prior.total!==total))return false;
   p.references={source:total,total,images,videos,rows};
   p.phase='encode';
   job.stage='参考素材已编码 · '+[images&&images+' 张图片',videos&&videos+' 段视频'].filter(Boolean).join(' · ');
@@ -323,7 +380,7 @@ function setDevice(env,uuid){
 export function refinerEnv(env,budgets,check=false){
   const child=previewEnv(env);
   for(const key of Object.keys(child)){
-    if([jobKey,retryKey,studioPinCap,refinerVram,refinerReserve,'TELA_STUDIO_PROGRESS'].includes(key.toUpperCase()))delete child[key];
+    if([jobKey,retryKey,studioPinCap,expertChunkKey,refinerVram,refinerReserve,'TELA_STUDIO_PROGRESS'].includes(key.toUpperCase()))delete child[key];
   }
   setDevice(child,check?'-1':budgets?.deviceUUID);
   if(!check){
@@ -334,9 +391,10 @@ export function refinerEnv(env,budgets,check=false){
   }
   return child;
 }
-export function renderEnv(env,budgets,previewStep=0,engine='compat'){
+export function renderEnv(env,budgets,previewStep=0,engine='compat',expertChunk=0){
   const childEnv={...previewEnv(env,previewStep),TELA_STUDIO_PROGRESS:'1'};
-  for(const k of Object.keys(childEnv))if([jobKey,retryKey,studioPinCap,refinerVram,refinerReserve].includes(k.toUpperCase()))delete childEnv[k];
+  for(const k of Object.keys(childEnv))if([jobKey,retryKey,studioPinCap,expertChunkKey,refinerVram,refinerReserve].includes(k.toUpperCase()))delete childEnv[k];
+  if(expertRows(expertChunk,engine))childEnv[expertChunkKey]=String(expertChunk);
   setDevice(childEnv,budgets.deviceUUID);
   if(Number.isSafeInteger(budgets.reserveMiB)&&budgets.reserveMiB>0)childEnv[autoReserveKey]=String(budgets.reserveMiB);
   if(budgets.streaming&&budgets.reserveMiB)childEnv[retryKey]='1';
@@ -417,6 +475,10 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   const join=(...a)=>path.join(root,...a);
   const native=join('bin','tela.exe'), checker=join('bin','tela-check.exe');
   const nextNative=join('bin','tela-next.exe');
+  const acceptsExpertRows=expertSupport();
+  function requireExpertRows(exe){
+    if(!acceptsExpertRows(exe))fail('当前引擎不支持手动专家分块，请更新引擎或选择自动。');
+  }
   const checkpoints=checkpointStore(root);
   function resume(body){
     if(busy()||occupied())fail('正在执行任务，请稍后清理断点。');
@@ -433,7 +495,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       TELA_OFFLINE:'1',TELA_PRELOAD_CODECS:'0',TELA_FFMPEG:runtime.ffmpeg,TELA_FFPROBE:runtime.ffprobe,
       HF_HUB_OFFLINE:'1',NO_COLOR:'1',CUDA_CACHE_PATH:join('cache','cuda'),TEMP:join('cache'),TMP:join('cache')};
     // Windows resolves environment keys without regard to case.
-    for(const k of Object.keys(env))if(k.toLowerCase()==='path')delete env[k];
+    for(const k of Object.keys(env))if(['PATH',expertChunkKey].includes(k.toUpperCase()))delete env[k];
     env.PATH=[...runtime.binDirs,process.env.PATH].filter(Boolean).join(path.delimiter);
     return env;
   }
@@ -464,6 +526,8 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     const snapshot=paths.snapshot(force&&!busy());
     return {...snapshot.info,dualDisk:dualStatus(root,snapshot.files,force),upstream:{...upstreamInfo(file(nextNative)),sources:checkpoints.list()},fitq:fitqInfo(root,snapshot.runtime),rtx:rtxInfo(root,snapshot.runtime,gpu),refinerVersion:1,refinerFoldersVersion:1,refiner:{...findRefiner(root,config,snapshot).info,trainedSizes,sources:sources(root,outputs?.target?.())},
       native:file(native),checker:file(checker),free,gpu,queue,job,progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
+      endFrameVersion:file(nextNative)?1:0,maxReferenceImages:file(nextNative)?maxReferenceImages:compatImageLimit,
+      expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:acceptsExpertRows(native)},
       maxSeconds,previewVersion:1,output:outputs?.view(),guard:plan.autoIssue?'':plan.reason,autoBudget:plan.budgets,limits:plan.limits,
       autoIssue:plan.autoIssue,previewBudget:animated.budgets,previewIssue:animated.autoIssue,
       budgetVersion:4,refinerBudgetVersion:1,gpuIssue:gpu?.available?gpuIssue(gpu):'未检测到可用显卡',checkGuard:activity(gpu,queue)?.reason||''};
@@ -510,7 +574,8 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       const fitq=args.includes(join('tools','fitq','worker.py'));
       const live=!cpu&&isNative;
       const worker=exe!==native&&args.includes(join('tools','refine','worker.py'));
-      const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
+      if(live&&j.expertChunk)requireExpertRows(exe);
+      const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine,j.expertChunk):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
         ...(isNative?{TELA_STUDIO_PROGRESS:'1'}:{})};
       if(exe===nextNative)childEnv.TELA_STUDIO_VIDEO_ONLY='1';
       if(fitq){
@@ -564,7 +629,13 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
           if(exe===nextNative&&(ioError||/^\s*(?:@TELA_WINDOW |@TELA_PROGRESS (?:layer|step|decode|save) |\[magi2\.(?:attn|spark)\] step=[1-9]|\[magi2\.decode\])/.test(line)||
              /\b(?:invalid|unsupported|malformed|corrupt|truncated)\b/i.test(line)))upstreamBlocked=true;
           const parts=/^\[magi2\.chunks\] tokens=(\d+) experts=(\d+) rows=(\d+)$/.exec(line);
-          if(parts){append(j,'采样共 '+parts[3]+' 行 · 计算分块 '+parts[1]+' 行 · 专家分块 '+parts[2]+' 行');return}
+          if(parts){
+            append(j,'采样共 '+parts[3]+' 行 · 计算分块 '+parts[1]+' 行 · 专家分块 '+parts[2]+' 行');
+            j.effectiveExpertChunk=Number(parts[2]);
+            if(j.expertChunk&&j.expertChunk!==j.effectiveExpertChunk)
+              append(j,'专家分块 · 请求 '+j.expertChunk+' 行，实际 '+j.effectiveExpertChunk+' 行（受显存或任务规模限制）');
+            return;
+          }
           const batch=/^\[magi2\.decode\] batch_frames=(\d+) total_frames=(\d+)$/.exec(line);
           if(batch){append(j,'视频解码 · 每批最多 '+batch[1]+' 帧 · 共 '+batch[2]+' 帧');return}
           const enc=/^\[magi2\.encode\] tile_px=(\d+)$/.exec(line);
@@ -748,10 +819,12 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         if(f.resume)append(j,'将从最近完整断点恢复采样。');
       }
       const args=p.engine==='upstream'?upstreamArgs(p,f,j.budgets):nativeArgs(p,f,j.budgets);
+      if(process.platform==='win32'&&engine.length+args.reduce((size,arg)=>size+String(arg).length+3,4)>32766)
+        fail('参考素材路径过长，请缩短文件路径或直接拖入图片。');
       const media=drop?.framePath?[{path:drop.framePath}]:[...p.refs];
       if(sound)media.push({path:sound.output});
       if(p.engine){
-        for(const name of [p.audioRef,f.index,f.prompt,f.encoder,f.tokenizer,f.turbo,f.ear,f.wan,f.stats,f.image,f.output,f.resumeDir])
+        for(const name of [p.audioRef,f.index,f.prompt,f.encoder,f.tokenizer,f.turbo,f.ear,f.wan,f.stats,f.image,f.lastImage,f.output,f.resumeDir])
           if(name)media.push({path:name});
       }else if(drop?.framePath&&!p.lora)args.push('--metadata','none');
       const label=k=>j.budgets[k]==='auto'?'自动（引擎分配）':j.budgets[k]+' GiB'+(p[k]==='auto'?'（自动）':'（手动）');
@@ -759,6 +832,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       j.budgetLine=(j.check?'预检':'生成')+'预算 · '+vramLabel+label('vram')+reserveLabel(j.budgets)+' · 内存 '+label('ram');
       if(j.budgets.pin)j.budgetLine+=' · 锁页上限 '+j.budgets.pin+' GiB';
       append(j,j.budgetLine);
+      if(j.expertChunk)append(j,'专家分块 · 请求 '+j.expertChunk+' 行');
       if(j.check){
         j.stage='核验原生引擎参数';
         await run(j,env,engine,[...args,'--dry-run'],true,media);
@@ -800,6 +874,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         }
         fresh.streaming=true;
         j.budgets=fresh;
+        delete j.effectiveExpertChunk;
         j.budgetLine='自动重试 1/1 · '+(upstream?'':'逐层编码 · ')+'主模型分批读取'+reserveLabel(fresh);
         j.retryHint=j.budgetLine;
         append(j,j.budgetLine);
@@ -844,6 +919,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     try{
       drop=await receiveDrop(req,root,body=>guard({...auto,engine:body.engine,ram:budget(body.ram??'auto'),vram:budget(body.vram??'auto'),previewStep:body.animatedPreview===true?1:0},body.action==='check'));
       receiving=null;
+      if(drop.lastFramePath)drop.body.lastFrame=path.basename(drop.lastFramePath);
       return await start(drop.body,drop.body.action==='check',drop);
     }catch(e){
       if(drop)await drop.cleanup();
@@ -858,11 +934,12 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(p.mode==='r2v')requireReferenceEngine();
     if(p.lora&&!loraVersion)fail('当前引擎暂未启用加速 LoRA，请使用配套的新版工作台。');
     if(p.engine&&!file(nextNative))fail('生成组件不完整，请检查 bin 目录。');
+    if(p.expertChunk)requireExpertRows(p.engine?nextNative:native);
     if(!file(checker)||(!check&&!file(native)))fail('引擎还未编译完成，请查看构建状态。');
     const j={id:crypto.randomUUID(),state:'running',stage:'检查资源',check,start:Date.now(),lines:[],model:p.model,dualDisk,engine:p.engine||'compat',
-      previewStep:check?0:p.previewStep};
+      previewStep:check?0:p.previewStep,expertChunk:p.expertChunk};
     if(!check)j.benchmark={sampler:p.sampler||'euler',window:p.windowMode||'off',stepCache:p.stepCache||'off',resumed:!!p.resumeId,
-      width:p.width,height:p.height,seconds:p.seconds,
+      width:p.width,height:p.height,seconds:p.seconds,expertChunk:p.expertChunk,
       fps:p.fps,steps:p.steps,seed:p.seed,audio:!!p.audio,spark:p.spark?(p.sparkMode||'classic'):'off',
       topk:p.spark?p.topk:0,mode:p.mode,rtx:!!p.rtx,refine:!!p.refine,preview:p.previewStep||0};
     job=j;
@@ -885,10 +962,18 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         p.refs=p.refs.map(resolveReference);
         if(p.audioRef)p.audioRef=resolveReference({kind:'audio',path:p.audioRef}).path;
       }
-      const image=drop?.framePath||(/^[-\w.]+\.(png|jpg|jpeg|webp)$/i.test(p.frame)?join('uploads',p.frame):'');
+      const frameFile=name=>{
+        if(!name||!/^[-\w.]+\.(?:png|jpe?g|webp)$/i.test(name))return '';
+        const target=join('uploads',name);
+        try{return fs.lstatSync(target).isFile()&&path.relative(fs.realpathSync.native(target),target)===''?target:''}
+        catch{return ''}
+      };
+      const image=drop?.framePath||frameFile(p.frame);
+      const lastImage=drop?.lastFramePath||frameFile(p.lastFrame);
+      if(p.hasLastFrame&&(!lastImage||!file(lastImage)))fail('请重新选择尾帧图片。');
       if(p.mode==='i2v'&&(!v.image||!v.python||!image||!file(image)))fail('请选择首帧图片并确认 Wan VAE 可用');
       const destination=outputs?.writable()??{dir:join('outputs'),url:name=>'/files/'+name};
-      const f={index:files[p.model],encoder:files.encoder,tokenizer:files.tokenizer,turbo:files.turbo,stats:files.stats,...maps,image,destination,
+      const f={index:files[p.model],encoder:files.encoder,tokenizer:files.tokenizer,turbo:files.turbo,stats:files.stats,...maps,image,lastImage,destination,
         prompt:join('cache',j.id+'.txt'),output:path.join(destination.dir,'MAGI2_'+p.model+'_'+j.start+'_'+j.id.slice(0,6)+'.mp4')};
       void execute(j,p,f,initialBudgets,snapshot,drop);
       return j;

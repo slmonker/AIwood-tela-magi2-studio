@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {runInNewContext} from 'node:vm';
-import {normalize,nativeArgs,renderEnv,createStudio} from '../ui/magi.mjs';
+import {normalize,nativeArgs,renderEnv,refinerEnv,createStudio} from '../ui/magi.mjs';
 import {beginProgress,progressEvent,readLines} from '../ui/progress.mjs';
 import {previewSession,previewEnv} from '../ui/preview.mjs';
 
@@ -17,6 +17,7 @@ const base={model:'w4',mode:'t2v',res:'480p',aspect:'16:9',prompt:'test',steps:6
   fps:25,vram:12,ram:32};
 const key='TELA_MAGI2_PREVIEW_STEP';
 const reserveKey='TELA_MAGI2_AUTO_RESERVE_MIB';
+const expertKey='TELA_STUDIO_MOE_CHUNK_ROWS';
 const vramLine=(phase,free=16700,weights=0,pinned=0)=>
   '[magi2.vram] phase='+phase+' free_mib='+free+' weights_mib='+weights+' pinned_mib='+pinned;
 const manualBudget='[magi2.auto] reserve_mib=512 free_mib=16700 workspace_mib=3800 weight_budget_mib=12288';
@@ -158,6 +159,28 @@ test('clear discards both the published preview and the incomplete next preview'
     assert.equal(get(url).status,404);
     assert.deepEqual(job.lines,[]);
   }
+});
+
+test('expert row overrides are strict, per render and independent of memory limits',()=>{
+  const env={[expertKey]:'8192',[expertKey.toLowerCase()]:'2048'};
+  assert.equal(normalize(base).expertChunk,0);
+  for(const bad of [null,-1,512,16384,'auto','1024',true,{},[],[2048],4096.1])
+    assert.throws(()=>normalize({...base,expertChunk:bad}),/专家分块/);
+  assert.throws(()=>normalize({...base,engine:'fitq',model:'fitq135',expertChunk:4096}),/FITQ 不支持手动专家分块/);
+  assert.equal(normalize({...base,engine:'fitq',model:'fitq135',expertChunk:0}).expertChunk,0);
+  for(const engine of ['compat','upstream']){
+    for(const expertChunk of [0,1024,2048,4096,8192]){
+      const p=normalize({...base,engine,expertChunk});
+      const child=renderEnv(env,{vram:16,ram:48},0,engine,p.expertChunk);
+      assert.equal(child[expertKey],expertChunk?String(expertChunk):undefined);
+      assert.equal(child[expertKey.toLowerCase()],undefined);
+    }
+  }
+  for(const child of [renderEnv(env,{}),refinerEnv(env,{vram:12}),refinerEnv(env,{},true)]){
+    assert.equal(child[expertKey],undefined);
+    assert.equal(child[expertKey.toLowerCase()],undefined);
+  }
+  assert.equal(env[expertKey],'8192');
 });
 
 test('simulated studio preflight, render, completion, process failure and cancellation stay isolated',async t=>{
@@ -364,6 +387,30 @@ test('simulated studio preflight, render, completion, process failure and cancel
       assert.equal(child.env.CUDA_VISIBLE_DEVICES,gpu.deviceUUID);
       return {job,child,before};
     }
+    // A mixed install must never silently ignore a manual expert chunk.
+    const pe=Buffer.alloc(145000);
+    pe.write('MZ');pe.writeUInt32LE(128,60);pe.write('PE',128);
+    pe.writeUInt16LE(1,134);pe.writeUInt16LE(240,148);
+    pe.write('.rdata',392);pe.writeUInt32LE(pe.length-4096,408);pe.writeUInt32LE(4096,412);
+    pe.write(expertKey,4096+128*1024-8); // Marker straddles the read boundary.
+    files.set(join('bin','tela-next.exe'),pe);
+    assert.deepEqual((await studio.status()).expertChunkEngines,{upstream:true,compat:false});
+    await assert.rejects(studio.start({...p,expertChunk:2048},false),/不支持手动专家分块/);
+    files.set(join('bin','tela.exe'),pe);
+    assert.deepEqual((await studio.status()).expertChunkEngines,{upstream:true,compat:true});
+    for(const engine of ['compat','upstream']){
+      const {job,child}=await launch({engine,expertChunk:4096,vram:16});
+      assert.equal(child.env[expertKey],'4096');
+      assert.equal(job.expertChunk,4096);
+      assert.equal(job.benchmark.expertChunk,4096);
+      assert.equal(job.effectiveExpertChunk,undefined);
+      child.stderr.write('[magi2.chunks] tokens=1024 experts=2048 rows=114608\n');
+      assert.equal(job.effectiveExpertChunk,2048);
+      assert.ok(job.lines.includes('采样共 114608 行 · 计算分块 1024 行 · 专家分块 2048 行'));
+      assert.ok(job.lines.some(line=>line.includes('请求 4096 行，实际 2048 行')));
+      studio.cancel(job.id);
+      await tick();
+    }
     for(const [symptom,finish] of [[gpuOOM,'done'],[cudaOOM,'error'],[gpuOOM,'cancelled'],['magi2: sampling VRAM insufficient during weight placement.\n','done']]){
       const {job,child,before}=await launch();
       child.stderr.write(symptom);
@@ -431,7 +478,8 @@ test('simulated studio preflight, render, completion, process failure and cancel
     // preview, model and seed. Only the resident GPU weight budget changes.
     const upstream={engine:'upstream',stepCache:'taylor',sampler:'dpmpp_2m',aspect:'21:9'};
     for(const succeed of [true,false]){
-      const {job,child,before}=await launch(upstream);
+      const {job,child,before}=await launch({...upstream,expertChunk:8192});
+      assert.equal(child.env[expertKey],'8192');
       assert.equal(child.exe,join('bin','tela-next.exe'));
       assert.equal(child.env.TELA_STUDIO_PROGRESS,'1');
       assert.ok(Number(child.env[reserveKey])>0);
@@ -453,7 +501,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
       expected[index]='0';
       assert.deepEqual(next.args,expected);
       assert.equal(next.env[retryKey],'1');
-      for(const field of ['CUDA_VISIBLE_DEVICES','TELA_STUDIO_VIDEO_ONLY','TELA_STUDIO_PROGRESS',key,reserveKey])
+      for(const field of ['CUDA_VISIBLE_DEVICES','TELA_STUDIO_VIDEO_ONLY','TELA_STUDIO_PROGRESS',key,reserveKey,expertKey])
         assert.equal(next.env[field],child.env[field],field);
       if(succeed)files.set(outputOf(next),Buffer.alloc(256));
       else next.stderr.write(cudaOOM);

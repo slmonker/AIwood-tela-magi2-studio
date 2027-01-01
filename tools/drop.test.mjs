@@ -92,7 +92,7 @@ test('I2V isolates concurrent frame uploads and repeated cleanup', async t => {
   await checkClean()
 })
 
-test('R2V applies reference limits to the combined list of local and uploaded files', async t => {
+test('Legacy R2V applies reference limits to the combined list of local and uploaded files', async t => {
   const { root, original, checkClean } = await fixture(t)
   const tooManyImages = encode(refs(pic, pic, pic, pic, pic), image, image, image, image, image)
   const twoVideos = encode(refs({ kind: 'video', path: original }, clip), video)
@@ -155,4 +155,33 @@ test('malformed headers and truncated or trailing bytes leave no partial files',
     await assert.rejects(receiveDrop(req, root))
     await checkClean()
   }
+})
+
+test('first and last frames arrive in separate files, in order, without stale ownership',async t=>{
+  const {root,checkFile,checkClean}=await fixture(t)
+  const last=Buffer.from(image).reverse()
+  const body={...frame,engine:'upstream',lastFrameDrop:pic.drop}
+  const bytes=encode(body,image,last)
+  const drop=await receiveDrop(request(bytes, [bytes.subarray(0,-2),bytes.subarray(-2)]),root)
+  await checkFile(drop.framePath,'png',image)
+  await checkFile(drop.lastFramePath,'png',last)
+  assert.notEqual(drop.framePath,drop.lastFramePath)
+  await drop.cleanup()
+  for(const bad of [{...body,lastFrame:'x.jpg'},{...body,frameDrop:undefined},{...body,mode:'r2v'}])
+    await assert.rejects(receiveDrop(request(encode(bad,image,last)),root))
+  await checkClean()
+})
+test('50 visual references round-trip with a video and an audio file',async t=>{
+  const {root,checkFile,checkClean}=await fixture(t)
+  const body={...refs(...Array(50).fill(pic),clip),engine:'upstream',audio:true,audioRefDrop:{ext:'wav',size:video.length}}
+  const inputs=Array.from({length:50},(_,i)=>Buffer.alloc(image.length,i))
+  const drop=await receiveDrop(request(encode(body,...inputs,video,video)),root)
+  assert.equal(drop.body.refs.length,51)
+  for(const [i,input] of inputs.entries())await checkFile(drop.body.refs[i].path,'png',input)
+  await checkFile(drop.body.refs[50].path,'mp4',video)
+  await checkFile(drop.body.audioRef,'wav',video)
+  await drop.cleanup()
+  const bad={...body,refs:Array(51).fill(pic)}
+  await assert.rejects(receiveDrop(request(encode(bad,...inputs,image,video)),root),/50 张/)
+  await checkClean()
 })

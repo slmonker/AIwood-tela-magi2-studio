@@ -43,7 +43,7 @@ test('参考图与参考视频各自编号，原生参数直接读取本地文�
 });
 
 test('缺失、越界、错误类型及非本机参考均拒绝，不会回退到文生',()=>{
-  for(const refs of [undefined,null,[],[video,video],[image,image,image,image,image],
+  for(const refs of [undefined,null,[],[video,video],Array(51).fill(image),
       [{kind:'audio',path:'D:\\x.mp3'}],[{...image,path:video.path}],
       ...['a.png','https://invalid.test/a.png','\\\\server\\dir\\1.jpg','D:\\..\\x.png','D:\\nul.png',
           'D:\\x:stream.png','C:\\a\nb.jpg','C:\\user\\bad.exe'].map(path=>[{...image,path}])])
@@ -76,4 +76,48 @@ test('编码进度按素材前进，不能覆盖后续采样阶段',()=>{
   assert.equal(j.progress.references.rows,19123);
   j.progress.phase='sample';
   assert.ok(!progress('images=1 videos=1 rows=12345'));
+});
+
+test('50 numbered images remain ordered with a video and independent audio',async()=>{
+  const {upstreamArgs}=await import('../ui/upstream.mjs');
+  const set=Array.from({length:50},(_,i)=>({...image,path:'D:\\参考\\镜头 '+(i+1)+'.png'}));
+  const mixed=[...set.slice(0,3),video,...set.slice(3)];
+  const input={...settings,refs:mixed,prompt:'@图片10、@图片50 @视频1 @音频1',audio:true,audioRef:'D:\\素材\\voice.wav'};
+  for(const model of ['w4','i8','i4c','w3','exl2','exl3','exl4','exlm','fp8','nvfp4','bf16','gguf']){
+    const p=normalize({...input,model});
+    assert.equal(p.engine,'upstream');
+    assert.equal(p.prompt,'figure_10、figure_50 video_1 audio_1');
+    const args=upstreamArgs(p,{...files,ear:'e',stats:'s'});
+    assert.deepEqual(args.flatMap((x,i)=>x==='--ref'?[args[i+1]]:[]),[...mixed.map(r=>r.path),input.audioRef]);
+    assert.throws(()=>nativeArgs(p,files),/4 张/);
+  }
+  for(const prompt of ['@图片51','@图片0','@图片04','@图片500','@视频2'])assert.throws(()=>normalize({...input,prompt}));
+  assert.throws(()=>normalize({...input,refs:[...mixed,image]}),/50 张/);
+  for(const model of ['qtip2','qmix','e8p2'])assert.throws(()=>normalize({...input,model}),/4 张/);
+  assert.throws(()=>normalize({...input,engine:'compat'}),/4 张/);
+});
+test('I2V supplies distinct validated start/end files and rejects invalid modes',async()=>{
+  const {upstreamArgs}=await import('../ui/upstream.mjs');
+  const b={...settings,mode:'i2v',refs:undefined,frame:'a.png',lastFrame:'b.png'};
+  const p=normalize(b);
+  assert.equal(p.hasLastFrame,true);
+  assert.equal(p.engine,'upstream');
+  assert.throws(()=>upstreamArgs(p,files),/尾帧/);
+  const args=upstreamArgs(p,{...files,lastImage:'resolved.png'});
+  assert.equal(args[args.indexOf('--first-frame')+1],'frame.png');
+  assert.equal(args[args.indexOf('--last-frame')+1],'resolved.png');
+  assert.ok(!args.includes('b.png')&&!args.includes('--ref'));
+  assert.throws(()=>nativeArgs(p,files),/尾帧/);
+  for(const lastFrame of ['../x.png','C:\\x.png','f.exe',3,null])assert.throws(()=>normalize({...b,lastFrame}),/尾帧/);
+  for(const mode of ['r2v','t2v'])assert.throws(()=>normalize({...b,mode}),/尾帧/);
+  assert.throws(()=>normalize({...b,model:'qtip2'}),/尾帧/);
+  assert.ok(!upstreamArgs(normalize({...b,engine:'upstream',lastFrame:''}),files).includes('--last-frame'));
+});
+test('reference progress accepts two-digit indexes and rejects overflow',()=>{
+  const j={state:'running'};beginProgress(j,5);
+  assert.equal(referenceProgress(j,'[magi2.r2v] source=1/52 kind=image frames=1 size=512x512'),false);
+  assert.ok(referenceProgress(j,'[magi2.r2v] source=50/51 kind=image frames=1 size=512x512'));
+  assert.ok(referenceProgress(j,'[magi2.r2v] source=51/51 kind=video frames=25 size=512x512'));
+  assert.equal(referenceProgress(j,'[magi2.r2v] images=51 videos=0 rows=51'),false);
+  assert.ok(referenceProgress(j,'[magi2.r2v] images=50 videos=1 rows=21111'));
 });

@@ -1,5 +1,14 @@
 // Dynamic Studio labels. Model paths, prompt text and job parameters are kept in their original form.
 globalThis.studioLexicon.add({
+  "请添加首帧，或点击交换将尾帧移到首帧。": "Add a first frame or use Swap to move the last image into the first slot.",
+  "当前模型仅支持首帧。": "This model only supports a first frame.",
+  "请为首帧和尾帧选择图片文件。": "Use image files for the first and last frames.",
+  "图生视频最多使用一张首帧和一张尾帧。更多图片请使用「参考生成」。": "Use one first frame and an optional last frame. Switch to References for more images.",
+  "松开以设置首帧和尾帧": "Drop to set the first and last frames",
+  "松开以设置尾帧": "Drop to set the last frame",
+  "松开以设置首帧": "Drop to set the first frame",
+  "请选择首帧图片。": "Choose an image for the first frame.",
+  "当前素材或采样设置需要自动分块。": "The selected inputs or sampling settings require automatic tiling.",
   "启用拖放前，请等任务结束，点右上角「退出」，再双击「启动工作台.cmd」。": "To enable drag and drop, wait for the job to finish, click Exit at the top right, then double-click 启动工作台.cmd.",
   "请在「模型目录」连接 FITQ 1.35 bpw 主模型。": "Connect the FITQ 1.35 bpw primary model in Model library.",
   "FITQ 运行环境尚未就绪，请检查 Python 和所需组件。": "FITQ is not ready. Check Python and the required components.",
@@ -386,6 +395,8 @@ globalThis.studioLexicon.add({
   "。实际占用随画幅和精修模型变化。": ". Actual usage depends on the aspect ratio and Refiner model.",
   "傍晚，柔和的光线穿过树梢，背景里传来风声。": "At dusk, soft light filters through the treetops. Wind rustles in the background."
 }, [
+  [/^当前模型最多可选 (\d+) 张图片和 1 段视频。请移除多余素材或更换模型。$/, 'This model accepts up to $1 images and 1 video. Remove extra files or switch models.'],
+  [/^当前模型最多支持 (\d+) 张图片和 1 段视频。可只选视频。$/, 'Use up to $1 images and 1 video, or just a video.'],
   // Keep prompt references contiguous, including in titles and validation errors.
   [/^(?:(插入|重选|移除) )?(@(?:图片|视频|音频)\d+)$/, (_, action, tag) =>
     (action ? ({插入:'Insert ', 重选:'Replace ', 移除:'Remove '})[action] : '') + tag],

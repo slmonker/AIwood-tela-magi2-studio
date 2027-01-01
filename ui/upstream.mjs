@@ -6,6 +6,14 @@ const stepCaches=Object.freeze(['off','reuse','tea','taylor','reuse+tea','reuse+
 const sparkTopk=Object.freeze([0.25,0.3,0.4,0.5]);
 const modes=Object.freeze(['t2v','i2v','r2v']);
 const singleLimit=30;
+// Only the older renderer uses four numbered --r2v-image-N flags.
+export const maxReferenceImages=50, compatImageLimit=4, mediaHeaderLimit=512*1024;
+export function useExtendedInput(body){
+  if(body.engine!==undefined||!modelRoles.includes(body.model))return false;
+  if(body.mode==='i2v')return !!(body.lastFrame||body.lastFrameDrop);
+  return body.mode==='r2v'&&Array.isArray(body.refs)&&body.refs.filter(r=>r?.kind==='image').length>compatImageLimit;
+}
+export const imageLimit=body=>body.engine==='upstream'||useExtendedInput(body)?maxReferenceImages:compatImageLimit;
 const fail=message=>{throw new Error(message)};
 const one=(v,set,message)=>set.includes(v)?v:fail(message);
 const whole=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):v;
@@ -111,9 +119,14 @@ export function upstreamArgs(p,files,budgets=p){
   a.push('--audio',p.audio?'generate':'none');
   if(p.audio)a.push('--audio-vae',required(files.ear,'音频 VAE'),'--audio-latent-stats',required(files.stats,'音频统计'));
   if(p.mode==='i2v'||p.mode==='r2v')a.push('--video-vae',required(files.wan,'Wan VAE'));
-  if(p.mode==='i2v')a.push('--first-frame',required(files.image,'首帧'));
+  if(p.mode==='i2v'){
+    a.push('--first-frame',required(files.image,'首帧'));
+    if(p.hasLastFrame||p.lastFrame)a.push('--last-frame',required(files.lastImage,'尾帧'));
+  }
   if(p.mode==='r2v'){
     if(!Array.isArray(p.refs)||!p.refs.length)fail('参考生成至少需要一张图片或一段视频。');
+    if(p.refs.filter(r=>r.kind==='image').length>maxReferenceImages||p.refs.filter(r=>r.kind==='video').length>1)
+      fail('最多可选 50 张参考图片和 1 段参考视频。');
     for(const ref of p.refs){
       one(ref.kind,['image','video'],'只支持图片和视频作为视觉参考。');
       a.push('--ref',required(ref.path,'参考素材'));

@@ -35,19 +35,19 @@ Select a cover to play a clip. The people and scenes are AI-generated. All six e
     </td>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="Close exchanges and a leap inside a crowded dojo." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><strong>▶ Jet Li · Dojo Duel</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><strong>▶ Dojo Duel</strong></a><br>
       Text-to-video · 10 s · 896 × 512
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="An airborne entrance lands in the middle of a lantern-lined street." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><strong>▶ Jet Li · Street Arena</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><strong>▶ Street Arena</strong></a><br>
       Text-to-video · 10 s · 896 × 512
     </td>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="Two fighters trade strikes and blocks in a sunlit hall." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><strong>▶ Jet Li · Close Quarters</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><strong>▶ Close Quarters</strong></a><br>
       Text-to-video · 10 s · 896 × 512
     </td>
   </tr>

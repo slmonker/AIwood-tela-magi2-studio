@@ -35,19 +35,19 @@
     </td>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="道场内的近身攻防与腾空动作。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><strong>▶ 李连杰 · 道场对决</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><strong>▶ 道场对决</strong></a><br>
       文生视频 · 10 秒 · 896 × 512
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="从高处落下，站定在挂满红灯笼的街道中央。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><strong>▶ 李连杰 · 长街擂台</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><strong>▶ 长街擂台</strong></a><br>
       文生视频 · 10 秒 · 896 × 512
     </td>
     <td width="50%" valign="top">
       <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="逆光中的两人连续出招、格挡、转身。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><strong>▶ 李连杰 · 拆招</strong></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><strong>▶ 拆招</strong></a><br>
       文生视频 · 10 秒 · 896 × 512
     </td>
   </tr>

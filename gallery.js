@@ -8,7 +8,14 @@ const films = [...document.querySelectorAll('.film')];
 const shareIcon = share.innerHTML;
 let current;
 let timer;
-const requested = () => films.find(film => film.dataset.id === new URL(location.href).searchParams.get('film')) || films[0];
+function requested() {
+  const url = new URL(location.href);
+  if (['dojo', 'street-arena', 'sparring'].includes(url.searchParams.get('film'))) {
+    url.searchParams.set('film', 'close-combat');
+    history.replaceState(history.state, '', url);
+  }
+  return films.find(film => film.dataset.id === url.searchParams.get('film')) || films[0];
+}
 
 function resetShare() {
   clearTimeout(timer);
@@ -83,4 +90,3 @@ share.addEventListener('click', async () => {
   }
 });
 select(requested());
-

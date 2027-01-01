@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AI 生成样片 · AIwood Tela MAGI-2 Studio</title>
+  <meta name="description" content="用 AIwood Tela MAGI-2 Studio 生成的六条视频。观看长视频、参考生视频和文生视频。">
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+  <header><div class="shell top">
+    <a class="brand" href="https://github.com/slmonker/AIwood-tela-magi2-studio"><svg width="33" height="29" viewBox="0 0 36 30" fill="currentColor" aria-hidden="true"><path d="M0 28 11 2h6L6 28zm10 0L21 2h6L16 28zm10 0 8-19 3 7-5 12zm10 0 2.7-6.5 2.8 6.5z"/></svg><b>AIwood</b><span>Tela MAGI-2 Studio</span></a>
+    <nav>
+      <a class="github" href="https://github.com/slmonker/AIwood-tela-magi2-studio">GitHub <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      <a id="language" href="en.html" lang="en"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM3 12h18M12 2.5c-5.5 4.5-5.5 14.5 0 19 5.5-4.5 5.5-14.5 0-19"/></svg>English</a>
+      <a class="download" href="https://github.com/slmonker/AIwood-tela-magi2-studio/releases/latest"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载<span>Windows x64</span></a>
+    </nav>
+  </div></header>
+  <main class="shell">
+    <div class="bar">
+      <h1>AI 生成样片</h1>
+      <span class="rule"></span>
+      <span class="counter">06 部短片 &nbsp; / &nbsp; 01:30</span>
+    </div>
+    <div class="stage">
+      <section id="viewer" aria-labelledby="title">
+        <div class="screen">
+          <video preload="none" playsinline controls src="media/flight-deck.mp4" poster="media/flight-deck.jpg" aria-label="云海起飞"></video>
+          <button id="play" hidden aria-label="播放"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="32" height="32"><path d="M6 4a1.5 1.5 0 0 1 2.25-1.3l13 8a1.52 1.52 0 0 1 0 2.6l-13 8A1.5 1.5 0 0 1 6 20z"/></svg></button>
+        </div>
+        <div class="caption">
+          <div aria-live="polite">
+            <div class="spec"><span id="kind">长视频</span><span id="info">640 × 352   ·   12.5 fps</span><span id="duration">0:40</span></div>
+            <h2 id="title">云海起飞</h2>
+            <p id="description">从甲板上的倒影，到战机穿过云层。</p>
+          </div>
+          <button id="share" aria-label="复制样片链接" title="复制样片链接" data-success="已复制" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.3.4l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.3-.4l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg></button>
+        </div>
+        <p id="error" role="alert" hidden>浏览器未能播放这条样片。 <a href="media/flight-deck.mp4">打开 MP4</a></p>
+        <noscript>启用 JavaScript 切换样片，或直接打开 MP4。<br>
+          <a href="media/flight-deck.mp4">云海起飞</a> · <a href="media/lunch-break.mp4">农民工夫妻 · 午饭时间</a> · <a href="media/deck-launch.mp4">离舰瞬间</a> · <a href="media/dojo.mp4">李连杰 · 道场对决</a> · <a href="media/street-arena.mp4">李连杰 · 长街擂台</a> · <a href="media/sparring.mp4">李连杰 · 拆招</a>
+        </noscript>
+      </section>
+      <aside aria-label="选片">
+        <ol>
+          <li><a class="film" data-id="flight-deck" data-description="从甲板上的倒影，到战机穿过云层。" data-info="640 × 352   ·   12.5 fps" href="?film=flight-deck" aria-current="true">
+              <span class="thumb"><img src="media/flight-deck.jpg" width="640" height="352" alt=""><span class="time">0:40</span></span>
+              <span class="label"><strong>云海起飞</strong><small>长视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="lunch-break" data-description="工地边的两份盒饭，镜头从双人同框转到面部特写。" data-info="1280 × 720   ·   25 fps" href="?film=lunch-break" >
+              <span class="thumb"><img src="media/lunch-break.jpg" width="1280" height="720" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>农民工夫妻 · 午饭时间</strong><small>参考生视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="deck-launch" data-description="从战机侧面切到甲板尽头，捕捉离舰瞬间。" data-info="896 × 512   ·   25 fps" href="?film=deck-launch" >
+              <span class="thumb"><img src="media/deck-launch.jpg" width="896" height="512" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>离舰瞬间</strong><small>文生视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="dojo" data-description="道场内的近身攻防与腾空动作。" data-info="896 × 512   ·   25 fps" href="?film=dojo" >
+              <span class="thumb"><img src="media/dojo.jpg" width="896" height="512" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>李连杰 · 道场对决</strong><small>文生视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="street-arena" data-description="从高处落下，站定在挂满红灯笼的街道中央。" data-info="896 × 512   ·   25 fps" href="?film=street-arena" >
+              <span class="thumb"><img src="media/street-arena.jpg" width="896" height="512" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>李连杰 · 长街擂台</strong><small>文生视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="sparring" data-description="逆光中的两人连续出招、格挡、转身。" data-info="896 × 512   ·   25 fps" href="?film=sparring" >
+              <span class="thumb"><img src="media/sparring.jpg" width="896" height="512" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>李连杰 · 拆招</strong><small>文生视频</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+        </ol>
+      </aside>
+    </div>
+  </main>
+  <footer class="shell">
+    <p>全部为 AI 生成演示，人物与场景均为合成画面。</p>
+    <p>感谢 <a href="https://github.com/sfumato-ai/tela">Sfumato AI · Tela <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a></p>
+  </footer>
+</body>
+</html>

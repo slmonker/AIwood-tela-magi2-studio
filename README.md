@@ -1,12 +1,72 @@
 # AIwood · Tela MAGI-2 Studio
 
-**简体中文** · [English](README.en.md)　｜　[完整使用说明](使用说明.md) · [首次测试](先读我-测试步骤.txt) · [许可](licenses/LICENSE)
+**简体中文** · [English](README.en.md)　｜　[使用说明](使用说明.md) · [首次测试](先读我-测试步骤.txt) · [模型选择](使用说明.md#主模型格式与社区版本) · [许可](LICENSE)
 
-在 Windows 上用本机 NVIDIA 显卡生成 MAGI-2 视频。选择已有的模型目录，在浏览器里完成文生视频、图生视频、音视频参考、长视频分窗和精修。中英文界面随时切换。
+在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-本项目是基于 [Sfumato AI 的 Tela](https://github.com/sfumato-ai/tela) 开发的独立社区版本。感谢原项目团队提供原生推理引擎和 MAGI-2 支持。**Tela 使用 [Business Source License 1.1](licenses/LICENSE)**，请在使用和分发前阅读原文。
+**[下载 Windows x64 整合包 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+
+请另备 **MAGI-2 权重和运行环境**。上面的 ZIP 含编译好的引擎，解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
+
+感谢 [Sfumato AI 的 Tela 团队](https://github.com/sfumato-ai/tela) 提供原生推理引擎与 MAGI-2 支持。本项目是独立社区版本，保留 Tela 的 **[Business Source License 1.1](LICENSE)** 和[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)。
+
+## AI 生成演示
+
+点击封面即可在线播放。人物与场景均为 AI 合成，六条样片只在 GitHub 展示，未打入 Windows 整合包。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=flight-deck"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/flight-deck.jpg" alt="从甲板上的倒影，到战机穿过云层。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=flight-deck"><strong>▶ 云海起飞</strong></a><br>
+      长视频 · 40 秒 · 640 × 352
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=lunch-break"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/lunch-break.jpg" alt="工地边的两份盒饭，镜头从双人同框转到面部特写。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=lunch-break"><strong>▶ 农民工夫妻 · 午饭时间</strong></a><br>
+      参考生视频 · 10 秒 · 1280 × 720
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=deck-launch"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/deck-launch.jpg" alt="从战机侧面切到甲板尽头，捕捉离舰瞬间。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=deck-launch"><strong>▶ 离舰瞬间</strong></a><br>
+      文生视频 · 10 秒 · 896 × 512
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="道场内的近身攻防与腾空动作。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><strong>▶ 李连杰 · 道场对决</strong></a><br>
+      文生视频 · 10 秒 · 896 × 512
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="从高处落下，站定在挂满红灯笼的街道中央。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><strong>▶ 李连杰 · 长街擂台</strong></a><br>
+      文生视频 · 10 秒 · 896 × 512
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="逆光中的两人连续出招、格挡、转身。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><strong>▶ 李连杰 · 拆招</strong></a><br>
+      文生视频 · 10 秒 · 896 × 512
+    </td>
+  </tr>
+</table>
 
 ## 第一次出片
+
+<details>
+<summary>验证 ZIP 的 SHA-256（可选）</summary>
+
+在下载目录打开 PowerShell，运行以下命令。结果应与下方数值一致，大小写不限。
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270101.zip).Hash
+```
+
+`d73a44cea7b308e90f284b878ed1d1c193ceae66cad7a6ebb55405d095f61484`
+
+</details>
 
 **运行环境**　Windows x64、GeForce RTX 30 / 40 / 50 系列、匹配的 NVIDIA 驱动、CUDA 12 运行库、Node.js 18+、64 位 Python 3.11+、FFmpeg 和 FFprobe。请自备兼容模型权重。Refiner、FITQ 和 RTX 补帧另有依赖，详见[使用说明](使用说明.md)。
 
@@ -50,5 +110,4 @@
 
 - 感谢 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的维护者和贡献者。AIwood 版增加了双盘缓存管理、显存调度、双语创作页、分窗进度和预览等功能，原项目及各自作者保留相应权利。
 - 感谢 [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 提供的 Wan2.2 预览色彩参数。精修组件的来源见 [Refiner 说明](licenses/Refiner.md)。
-- 请保留 [Tela 许可](licenses/LICENSE)、[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)、[MAGI 模型许可](licenses/MAGI-LICENSE.txt) 和 [署名文件](licenses/NOTICE)。此包不含模型、个人设置、提示词、上传素材或生成视频。
-
+- 请保留 [Tela 许可](licenses/LICENSE)、[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)、[MAGI 模型许可](licenses/MAGI-LICENSE.txt) 和 [署名文件](licenses/NOTICE)。Windows 整合包不含模型权重、个人设置、用户提示词、上传素材或生成视频。

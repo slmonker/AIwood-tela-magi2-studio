@@ -1,12 +1,72 @@
 # AIwood · Tela MAGI-2 Studio
 
-[简体中文](README.md) · **English**　｜　[Setup and testing](README-English.txt) · [License](licenses/LICENSE)
+[简体中文](README.md) · **English**　｜　[Setup and testing](README-English.txt) · [Model options](#model-options) · [License](LICENSE)
 
-Generate MAGI-2 videos on a Windows PC with an NVIDIA GPU. Connect your existing models and use a local browser interface for text-to-video, image-to-video, reference inputs, long clips, and refinement. Switch between English and Chinese at any time.
+Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-This independent community build is based on [Tela by Sfumato AI](https://github.com/sfumato-ai/tela). Thank you to the original team for the native inference engine and MAGI-2 support. **Tela uses the [Business Source License 1.1](licenses/LICENSE).** Read the original terms before use or redistribution.
+**[Download for Windows x64 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+
+**Bring your own MAGI-2 weights and runtime dependencies.** The Windows ZIP includes the compiled engine. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
+
+Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for the native inference engine and MAGI-2 support. This independent community build retains Tela’s **[Business Source License 1.1](LICENSE)** and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).
+
+## AI-generated demos
+
+Select a cover to play a clip. The people and scenes are AI-generated. All six examples are hosted on GitHub and excluded from the Windows ZIP.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=flight-deck"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/flight-deck.jpg" alt="From a reflection on the flight deck to a jet climbing through the clouds." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=flight-deck"><strong>▶ Above the Clouds</strong></a><br>
+      Long video · 40 s · 640 × 352
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=lunch-break"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/lunch-break.jpg" alt="Two construction workers share a lunch break. The camera moves from a two-shot to close-ups." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=lunch-break"><strong>▶ A Couple’s Lunch Break</strong></a><br>
+      Reference-to-video · 10 s · 1280 × 720
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=deck-launch"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/deck-launch.jpg" alt="A side view gives way to the jet lifting off over the sea." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=deck-launch"><strong>▶ Catapult Launch</strong></a><br>
+      Text-to-video · 10 s · 896 × 512
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="Close exchanges and a leap inside a crowded dojo." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><strong>▶ Jet Li · Dojo Duel</strong></a><br>
+      Text-to-video · 10 s · 896 × 512
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="An airborne entrance lands in the middle of a lantern-lined street." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><strong>▶ Jet Li · Street Arena</strong></a><br>
+      Text-to-video · 10 s · 896 × 512
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="Two fighters trade strikes and blocks in a sunlit hall." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><strong>▶ Jet Li · Close Quarters</strong></a><br>
+      Text-to-video · 10 s · 896 × 512
+    </td>
+  </tr>
+</table>
 
 ## Render your first clip
+
+<details>
+<summary>Verify the ZIP with SHA-256 (optional)</summary>
+
+Open PowerShell in your downloads folder and run the command below. The result should match the hash shown here, ignoring letter case.
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270101.zip).Hash
+```
+
+`d73a44cea7b308e90f284b878ed1d1c193ceae66cad7a6ebb55405d095f61484`
+
+</details>
 
 **Requirements**　64-bit Windows, a GeForce RTX 30, 40, or 50 series GPU, a compatible NVIDIA driver, CUDA 12 runtime libraries, Node.js 18+, 64-bit Python 3.11+, FFmpeg, and FFprobe. Supply your own compatible weights. Refiner, FITQ, and RTX interpolation have additional requirements described in [Setup and testing](README-English.txt).
 
@@ -50,5 +110,4 @@ The interface shows the controls available for the selected model. Taylor cachin
 
 - Thanks to the maintainers and contributors of [sfumato-ai/tela](https://github.com/sfumato-ai/tela). This build adds dual-drive cache management, VRAM scheduling, a bilingual workspace, window progress, and preview changes. The upstream projects and their authors retain their respective rights.
 - Thanks to [ComfyUI](https://github.com/Comfy-Org/ComfyUI) for the Wan2.2 preview color coefficients. See [Refiner credits](licenses/Refiner.md) for the refinement components.
-- Keep the [Tela license](licenses/LICENSE), [third-party notices](licenses/THIRD_PARTY_NOTICES.txt), [MAGI license](licenses/MAGI-LICENSE.txt), and [credits](licenses/NOTICE) with the package. Model weights, personal settings, prompts, uploads, and generated videos are excluded.
-
+- Keep the [Tela license](licenses/LICENSE), [third-party notices](licenses/THIRD_PARTY_NOTICES.txt), [MAGI license](licenses/MAGI-LICENSE.txt), and [credits](licenses/NOTICE) with the package. The Windows ZIP excludes model weights, personal settings, user prompts, uploads, and generated videos.

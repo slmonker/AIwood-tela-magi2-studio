@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>AI 生成样片 · AIwood Tela MAGI-2 Studio</title>
   <meta name="description" content="用 AIwood Tela MAGI-2 Studio 生成的六条视频。观看长视频、参考生视频和文生视频。">
-  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="gallery.css?v=models1">
   <script defer src="gallery.js"></script>
 </head>
 <body>
@@ -14,6 +14,7 @@
     <a class="brand" href="https://github.com/slmonker/AIwood-tela-magi2-studio"><svg width="33" height="29" viewBox="0 0 36 30" fill="currentColor" aria-hidden="true"><path d="M0 28 11 2h6L6 28zm10 0L21 2h6L16 28zm10 0 8-19 3 7-5 12zm10 0 2.7-6.5 2.8 6.5z"/></svg><b>AIwood</b><span>Tela MAGI-2 Studio</span></a>
     <nav>
       <a class="github" href="https://github.com/slmonker/AIwood-tela-magi2-studio">GitHub <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      <a class="models-link" href="#models">模型下载</a>
       <a id="language" href="en.html" lang="en"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM3 12h18M12 2.5c-5.5 4.5-5.5 14.5 0 19 5.5-4.5 5.5-14.5 0-19"/></svg>English</a>
       <a class="download" href="https://github.com/slmonker/AIwood-tela-magi2-studio/releases/latest"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载<span>Windows x64</span></a>
     </nav>
@@ -78,6 +79,21 @@
         </ol>
       </aside>
     </div>
+    <section id="models" aria-labelledby="model-title">
+      <h2 id="model-title">模型下载</h2>
+      <div class="weights">
+        <div>
+          <h3>MAGI-2 · W4A8</h3>
+          <p>将 41 个权重分片和索引文件放在同一个 <code>w4a8_sharded</code> 文件夹，在工作台中选择该目录。</p>
+          <div class="sources"><a href="https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI">魔搭下载 ↗</a><a href="https://github.com/slmonker/AIwood-tela-magi2-studio#magi-2-w4a8">查看放置位置</a></div>
+        </div>
+        <div>
+          <h3>VOVR · 2×</h3>
+          <p>VOVR 离线版已含权重。补下载时将文件直接放入 <code>VOVR/models/</code>。普通版未内置超清组件。</p>
+          <div class="sources"><a href="https://modelscope.cn/models/slmonker/VOVR-ComfyUI">魔搭下载 ↗</a><a href="https://pan.quark.cn/s/5e3cc6d18182">夸克备用</a><a href="https://github.com/slmonker/AIwood-tela-magi2-studio#vovr">查看放置位置</a></div>
+        </div>
+      </div>
+    </section>
   </main>
   <footer class="shell">
     <p>全部为 AI 生成演示，人物与场景均为合成画面。</p>

@@ -1,0 +1,83 @@
+--- a/native/src/models/magi2/dit_weights.cpp
++++ b/native/src/models/magi2/dit_weights.cpp
+@@ -25,6 +25,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include <cstdlib>
+ #include <filesystem>
+ #include <limits>
+ #include <memory>
+@@ -1055,7 +1056,7 @@
+   throw std::runtime_error("magi2 weights: unsupported MoE dtype " + std::string(dtype_name(w.dtype)) + " for " + wkey);
+ }
+ 
+-SliceCopy make_gguf_slice(const sw::gguf::TensorInfo& t, std::size_t sub_offset, std::size_t sub_bytes, CopyOp op,
++SliceCopy make_gguf_slice(const sw::gguf::File& owner, const sw::gguf::TensorInfo& t, std::size_t sub_offset, std::size_t sub_bytes, CopyOp op,
+                           std::size_t dst_offset, std::size_t dst_bytes, Dtype src_dtype) {
+   TELA_CHECK(checked::add(sub_offset, sub_bytes) <= t.bytes, "magi2 weights: GGUF tensor sub-slice out of bounds");
+   SliceCopy sc{};
+@@ -1063,6 +1064,19 @@
+   sc.dst_offset = dst_offset;
+   sc.dst_bytes = dst_bytes;
+   sc.host_src = reinterpret_cast<const std::byte*>(t.data) + sub_offset;
++#ifdef _WIN32
++  // GGUF normally stores only a view pointer. Keep the backing file for both
++  // host staging and tier-2 uploads when striping has been requested.
++  if (std::getenv("TELA_MAGI2_STRIPES")) {
++    const auto* backing = owner.mapped_file();
++    const auto offset = backing->offset_of(sc.host_src, sub_bytes);
++    if (offset.has_value()) {
++      sc.file = backing;
++      sc.file_offset = *offset;
++      sc.host_src = nullptr;
++    }
++  }
++#endif
+   sc.src_bytes = sub_bytes;
+   sc.src_dtype = src_dtype;
+   return sc;
+@@ -1085,7 +1099,7 @@
+   const std::size_t dst_bytes = checked::mul(expected_elems, sizeof(float));
+   const std::size_t off = bump_align(piece.bytes, dst_bytes);
+   const CopyOp op = (dt == Dtype::f32) ? CopyOp::raw : CopyOp::cast_to_f32;
+-  piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, op, off, dst_bytes, dt));
++  piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, op, off, dst_bytes, dt));
+   return VecSlot{off, expected_elems};
+ }
+ 
+@@ -1103,14 +1117,14 @@
+     const std::size_t dst_bytes = checked::mul(checked::mul(std::size_t(rows), std::size_t(cols)), sizeof(std::uint16_t));
+     slot.data_offset = bump_align(piece.bytes, dst_bytes);
+     const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
+-    piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
++    piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
+     return slot;
+   }
+   const auto qf = sw::detail::wire_quant_format(t.storage);
+   TELA_CHECK(qf.has_value() && sw::has_role(*qf, sw::Role::dense), "magi2 weights: unsupported GGUF dense quant for " + key);
+   slot.format = *qf;
+   slot.data_offset = bump_align(piece.bytes, t.bytes);
+-  piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, CopyOp::raw, slot.data_offset, t.bytes, Dtype::u8));
++  piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, CopyOp::raw, slot.data_offset, t.bytes, Dtype::u8));
+   return slot;
+ }
+ 
+@@ -1137,7 +1151,7 @@
+     slot.data_offset = bump_align(piece.bytes, dst_bytes);
+     const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
+     piece.slices.push_back(
+-        make_gguf_slice(t, head_off, head_bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
++        make_gguf_slice(gguf, t, head_off, head_bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
+     return slot;
+   }
+   const auto qf = sw::detail::wire_quant_format(t.storage);
+@@ -1145,7 +1159,7 @@
+              "magi2 weights: unsupported GGUF MoE quant for " + key);
+   slot.format = *qf;
+   slot.data_offset = bump_align(piece.bytes, head_bytes);
+-  piece.slices.push_back(make_gguf_slice(t, head_off, head_bytes, CopyOp::raw, slot.data_offset, head_bytes, Dtype::u8));
++  piece.slices.push_back(make_gguf_slice(gguf, t, head_off, head_bytes, CopyOp::raw, slot.data_offset, head_bytes, Dtype::u8));
+   return slot;
+ }
+ 

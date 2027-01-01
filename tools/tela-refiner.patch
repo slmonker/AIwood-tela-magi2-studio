@@ -1,0 +1,36 @@
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -11,6 +11,7 @@
+ #include "core/parse.h"
+ #include "core/perf.h"
+ #include "core/pinned_uploader.h"
++#include "core/safetensors.h"
+ #include "engine/options.h"
+ #include "engine/pipeline.h"
+ #include "lora/lora.h"
+@@ -941,6 +942,25 @@
+     res.audio_latent_ndim = 3;
+     stage.download(res.latent.data(), d_vid_lat, vid_elems * sizeof(float), stream);
+     stage.download(res.audio_latent.data(), d_aud_lat, aud_elems * sizeof(float), stream);
++    if (studio) {
++      const auto key = os::env_var("TELA_MAGI2_REFINER_JOB");
++      if (!key.empty()) {
++        TELA_CHECK(key.size() == 32 && key.find_first_not_of("0123456789abcdef") == std::string::npos,
++                   "magi2: invalid refiner job");
++        TELA_CHECK(req.fps == 12.5f && cfg_.video_in_channels == 48 && cfg_.text_in_channels == 5120 &&
++                   l_text > 0 && text_feats_h.size() == std::size_t(l_text) * 5120u,
++                   "magi2: incompatible refiner input");
++        const auto dst = fs::path("cache") / ("refine-" + key) / "samples.safetensors";
++        TELA_CHECK(fs::is_directory(dst.parent_path()) && !fs::exists(dst), "magi2: invalid refiner destination");
++        std::vector<std::pair<std::string, TensorView>> tensors;
++        tensors.emplace_back("video", TensorView{Dtype::f32, {48, lat_t, lat_h, lat_w},
++            reinterpret_cast<const std::byte*>(res.latent.data()), res.latent.size() * sizeof(float)});
++        tensors.emplace_back("text", TensorView{Dtype::bf16, {l_text, 5120},
++            reinterpret_cast<const std::byte*>(text_feats_h.data()), text_feats_h.size() * sizeof(__nv_bfloat16)});
++        write_safetensors(dst, tensors);
++        write_stderr_locked("[magi2.refiner] saved samples and prompt features\n");
++      }
++    }
+ 
+     const auto t_dec0 = Clock::now();
+     if (is_decode_) {

@@ -1,0 +1,11 @@
+{
+  "ui": {
+    "title": "TELA Studio · MAGI-2",
+    "port": 3098
+  },
+  "studio": "",
+  "comfy": "",
+  "magi": "",
+  "python": "",
+  "cuda": ""
+}

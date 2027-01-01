@@ -1,0 +1,510 @@
+--- a/native/src/models/magi2/dit.cpp
++++ b/native/src/models/magi2/dit.cpp
+@@ -177,15 +177,18 @@
+   }
+ }
+ 
+-int compute_ring_slots(const DitWeights& weights) noexcept {
+-  const Pieces& sp = weights.stream_pieces();
++int max_ring_slots(const DitWeights& weights) noexcept {
+   int slots = 2;
+   for (int l = 0; l < weights.config().num_layers; ++l) {
+     if (weights.config().is_moe_layer(l)) {
+       slots = std::max(slots, 1 + weights.layer_pieces(l).moe_pieces_per_head);
+     }
+   }
+-  return std::min(slots, static_cast<int>(sp.copies.size()));
++  return slots;
++}
++
++int compute_ring_slots(const DitWeights& weights) noexcept {
++  return std::min(max_ring_slots(weights), static_cast<int>(weights.stream_pieces().copies.size()));
+ }
+ 
+ void run_single_lora(nn::Ctx& c, const std::vector<lora::Factors>& lf, const __nv_bfloat16* x, int rows, int cols,
+@@ -568,6 +571,36 @@
+   return checked::add(work, std::max(tables, spark_perm_arena_.capacity()));
+ }
+ 
++AutoCachePlan Dit::plan_cache(std::size_t available, int total_rows, std::array<int, 3> sizes,
++                              bool spark_enabled, bool grouped, int target_video_rows,
++                              std::optional<std::size_t> weight_limit) const {
++  TELA_CHECK(loaded_, "magi2 dit: plan_cache called before load");
++  ForwardInput dry{};
++  dry.total_rows = dry.valid_rows = total_rows;
++  dry.sizes = sizes;
++  dry.target_video_rows = target_video_rows;
++  dry.spark_enabled = spark_enabled;
++  dry.spark_grouped = grouped;
++  check_video_prefix(dry);
++  const int video = spark_sparse_rows(sizes, target_video_rows);
++  const auto tables = spark_enabled && can_route_video(video, total_rows, grouped)
++      ? checked::round_up(spark_table_bytes(video, weights_.config().q_heads, grouped), k_align) : 0u;
++  std::vector<std::size_t> pieces;
++  for (int i=0; i<weights_.piece_count(); ++i) pieces.push_back(weights_.piece_bytes(i));
++  return auto_cache_plan(available, pieces, max_ring_slots(weights_), [&](const AutoLayout& layout) {
++    auto m = nn::Ctx::measure();
++    execute_forward(m, dry, nullptr, nullptr, &layout);
++    const auto scratch = std::max(m.total_bytes(k_align), scratch_arena_.capacity());
++    return checked::add(scratch, std::max(tables, spark_perm_arena_.capacity()));
++  }, weight_limit);
++}
++
++void Dit::apply_cache(const AutoCachePlan& plan, cudaStream_t stream) {
++  TELA_CHECK(plan.fits, "magi2 dit: impossible cache plan");
++  (void)rebudget(plan.weights, stream);
++  chunks_ = plan.chunks;
++}
++
+ void Dit::prepare_workspace(int total_rows, int valid_rows, std::array<int, 3> sizes, bool spark_enabled, bool grouped,
+                             int target_video_rows) {
+   TELA_CHECK(loaded_, "magi2 dit: prepare_workspace called before load");
+@@ -585,10 +618,11 @@
+ }
+ 
+ void Dit::execute_forward(nn::Ctx& c, const ForwardInput& in, std::unique_ptr<Ring>* ring_owner,
+-                          cudaStream_t stream) const {
++                          cudaStream_t stream, const AutoLayout* layout) const {
+   Ring* ring = (ring_owner && *ring_owner) ? ring_owner->get() : nullptr;
+   const Config& cfg = weights_.config();
+-  const int token_rows = chunks_.token_rows;
++  const WorkingSet& chunks = layout ? layout->chunks : chunks_;
++  const int token_rows = chunks.token_rows;
+   const int s = in.total_rows;
+   const int valid = in.valid_rows;
+   const int hidden = cfg.hidden;
+@@ -1021,7 +1055,7 @@
+         auto router_wts_all = c.alloc<float>(cfg.moe_heads, s * top_k);
+         {
+           const auto rt_scope = c.scope();
+-          const int rt_chunk = std::min(s, chunks_.expert_rows);
++          const int rt_chunk = std::min(s, chunks.expert_rows);
+           auto x_head = c.alloc<__nv_bfloat16>(rt_chunk, d_head);
+           auto x_head_f32 = c.alloc<float>(rt_chunk, d_head);
+           auto logits = c.alloc<float>(rt_chunk, n_exp);
+@@ -1052,7 +1086,7 @@
+ 
+         const int merge_piece = split_mlp ? lp.mlp_piece : lp.attn_piece;
+         PiecePin& merge_lease = split_mlp ? mlp_lease : attn_lease;
+-        const bool skel_streamed = (weights_.resident_ptr(merge_piece) == nullptr);
++        const bool skel_streamed = layout ? merge_piece >= layout->resident_count : !weights_.resident_ptr(merge_piece);
+         const std::size_t skel_bytes = skel_streamed ? weights_.piece_bytes(merge_piece) : 0u;
+         const nn::Workspace skel_hold = c.alloc_ws(skel_bytes);
+         if (!measuring && skel_streamed) {
+@@ -1074,7 +1108,7 @@
+           sshape.act = seppia::Activation::swiglu7;
+           sshape.swiglu_limit = 7.0f;
+ 
+-          const int moe_chunk = std::min(s, chunks_.expert_rows);
++          const int moe_chunk = std::min(s, chunks.expert_rows);
+           const int max_t = smoe::tiles_capacity(moe_chunk, sshape);
+           auto counts_d = c.alloc<std::int32_t>(1, n_exp);
+           auto tiles_n_d = c.alloc<std::int32_t>(1, 1);
+@@ -1204,7 +1238,8 @@
+ 
+   {
+     const auto post_scope = c.scope();
+-    const bool adapter_resident = (weights_.resident_ptr(weights_.adapter_piece()) != nullptr);
++    const bool adapter_resident = layout ? weights_.adapter_piece() < layout->resident_count :
++                                         weights_.resident_ptr(weights_.adapter_piece()) != nullptr;
+     const AdapterWeights aw =
+         (measuring || !adapter_resident) ? AdapterWeights{} : weights_.bind_adapters(weights_.resident_ptr(weights_.adapter_piece()));
+ 
+@@ -1212,7 +1247,7 @@
+     AdapterWeights streamed_aw{};
+     if (!adapter_resident) {
+       const Pieces& sp = weights_.stream_pieces();
+-      const nn::Workspace post_buf = c.alloc_ws(sp.slot_bytes);
++      const nn::Workspace post_buf = c.alloc_ws(layout ? layout->slot_bytes : sp.slot_bytes);
+       if (!measuring) {
+         const int sidx = weights_.stream_index(weights_.adapter_piece());
+         TELA_CHECK(sidx >= 0, "magi2 dit: missing adapter stream index");
+--- a/native/src/models/magi2/dit.h
++++ b/native/src/models/magi2/dit.h
+@@ -110,6 +110,12 @@
+   void set_cancel_flag(const std::atomic<bool>* flag) noexcept { cancel_flag_ = flag; }
+ 
+   bool rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream);
++  AutoCachePlan plan_cache(std::size_t available, int total_rows, std::array<int, 3> sizes,
++                           bool spark_enabled, bool grouped, int target_video_rows,
++                           std::optional<std::size_t> weight_limit) const;
++  void apply_cache(const AutoCachePlan& plan, cudaStream_t stream);
++  void ensure_auto_sigma() { ensure_sigma_slot(); }
++  bool has_cache() const noexcept { return !weights_.tier_plan().pieces.empty(); }
+   void free_vram(cudaStream_t stream);
+   void release_vram(cudaStream_t stream) noexcept;
+   void release_all() noexcept;
+@@ -157,7 +163,7 @@
+   std::optional<attn::Path> select_spark_path(const ForwardInput& in) const noexcept;
+   GraphKey make_graph_key(const ForwardInput& in, cudaStream_t stream) const noexcept;
+   void execute_forward(nn::Ctx& c, const ForwardInput& in, std::unique_ptr<Ring>* ring_owner,
+-                       cudaStream_t stream) const;
++                       cudaStream_t stream, const AutoLayout* layout = nullptr) const;
+ 
+   DitWeights weights_;
+   WorkingSet chunks_ = working_set(std::nullopt);
+--- a/native/src/models/magi2/dit_weights.cpp
++++ b/native/src/models/magi2/dit_weights.cpp
+@@ -1020,7 +1020,8 @@
+   }
+ 
+   w.build_layout();
+-  w.realize_tiers(opts.vram_budget_bytes, stream);
++  // Studio Auto materializes the layout after text and reference encoding.
++  if (!opts.defer_residency) w.realize_tiers(opts.vram_budget_bytes, stream);
+   return w;
+ }
+ 
+--- a/native/src/models/magi2/dit_weights.h
++++ b/native/src/models/magi2/dit_weights.h
+@@ -106,6 +106,7 @@
+   std::size_t pin_headroom_bytes = 0;
+   std::size_t piece_soft_cap_bytes = std::size_t(1536) << 20;
+   bool enable_tier1 = true;
++  bool defer_residency = false;
+   std::filesystem::path config_json;
+ };
+ 
+--- a/native/src/models/magi2/memory_policy.h
++++ b/native/src/models/magi2/memory_policy.h
+@@ -1,6 +1,11 @@
+ #pragma once
+ 
++#include "core/checked.h"
++
+ #include <algorithm>
++#include <span>
++#include <string_view>
++#include <vector>
+ #include <array>
+ #include <cstddef>
+ #include <optional>
+@@ -22,6 +27,67 @@
+     return {2048, 4096, 896 * mib};
+   }
+   return {4096, 8192, 1536 * mib};
++}
++
++// Only Studio's Auto path supplies this hint. A manual budget does not opt in.
++inline constexpr std::size_t auto_reserve_bytes(std::string_view text) noexcept {
++  if (text.empty() || text.size()>4) return 0;
++  std::size_t mib=0;
++  for (const char c : text) {
++    if (c<'0' || c>'9') return 0;
++    mib=mib*10+static_cast<std::size_t>(c-'0');
++  }
++  return mib>=768 && mib<=2560 ? mib<<20 : 0;
++}
++
++struct AutoLayout {
++  int resident_count;
++  std::size_t slot_bytes;
++  WorkingSet chunks;
++};
++struct AutoCachePlan {
++  std::size_t weights, workspace;
++  WorkingSet chunks;
++  bool fits;
++};
++
++// Plan against the exact contiguous prefix used by core::plan_tiers. Pieces
++// are already aligned by build_layout(). No weight or pinned slab is touched.
++// At fixed chunk size, removing resident pieces can only increase scratch
++// (merge/adapter staging) and stream slots. Skip impossible prefixes in bulk.
++template<class Measure>
++AutoCachePlan auto_cache_plan(std::size_t available, std::span<const std::size_t> pieces,
++                              int ring_slots, Measure measure, std::optional<std::size_t> weight_limit = {}) {
++  const auto n=pieces.size();
++  std::vector<std::size_t> prefix(n+1), suffix(n+1);
++  for (std::size_t i=0; i<n; ++i) {
++    prefix[i+1]=checked::add(prefix[i],pieces[i]);
++    suffix[n-i-1]=std::max(pieces[n-i-1],suffix[n-i]);
++  }
++  const auto count=[&](std::size_t cap) {
++    return static_cast<std::size_t>(std::upper_bound(prefix.begin(),prefix.end(),cap)-prefix.begin()-1);
++  };
++  constexpr std::size_t gib=std::size_t{1}<<30;
++  for (const auto tier : {9u, 8u, 3u}) {
++    const auto chunks=working_set(tier*gib);
++    const auto threshold=(tier==9 ? 8 : tier==8 ? 3 : 0)*gib;
++    std::size_t k=count(std::min(available, weight_limit.value_or(available)));
++    for (;;) {
++      const AutoLayout layout{checked::narrow<int>(k),suffix[k],chunks};
++      const auto ring=checked::mul(std::min(n-k,static_cast<std::size_t>(ring_slots)),suffix[k]);
++      const auto need=checked::add(measure(layout),ring);
++      if (need<=available && prefix[k]<=available-need) {
++        if (tier!=3 && prefix[k]<=threshold) break;
++        return {prefix[k],need,chunks,true};
++      }
++      if (k==0) {
++        if (tier==3) return {0,need,chunks,false};
++        break;
++      }
++      k=need>=available ? 0 : count(available-need);
++    }
++  }
++  return {0,0,working_set(0),false};
+ }
+ 
+ struct DecodePlan {
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -506,6 +506,8 @@
+       (void)lora::open(check_loras, lora_linears(plan.cfg), lora_key_ops());
+     }
+ 
++    const auto reserve = plan.vram_budget && os::env_var("TELA_STUDIO_PROGRESS")=="1"
++        ? auto_reserve_bytes(os::env_var("TELA_MAGI2_AUTO_RESERVE_MIB")) : std::size_t{0};
+     const bool same_ckpt =
+         is_ready_ && plan.ckpt_path == ckpt_path_ && plan.device == device_ && plan.extras.dit_config == extras_.dit_config;
+     const bool same_budget =
+@@ -515,7 +517,7 @@
+     const bool same_piece_plan =
+         working_set(plan.vram_budget).piece_bytes == working_set(vram_budget_).piece_bytes &&
+         plan.host_pin_budget == host_pin_budget_ && plan.extras.enable_tier1 == extras_.enable_tier1;
+-    if (!same_ckpt || !same_piece_plan) {
++    if (reserve || auto_reserve_ || !same_ckpt || !same_piece_plan) {
+       plan.action = WeightAction::reload;
+     } else if (!same_budget) {
+       plan.action = WeightAction::rebudget;
+@@ -533,6 +535,7 @@
+         WeightLoadOptions lo{};
+         lo.device = plan.device;
+         lo.vram_budget_bytes = plan.vram_budget;
++        lo.defer_residency = reserve!=0;
+         lo.piece_soft_cap_bytes = working_set(plan.vram_budget).piece_bytes;
+         lo.vram_work_reserve_bytes = std::size_t(6) << 30;
+         lo.host_pin_budget_bytes = plan.host_pin_budget;
+@@ -583,6 +586,7 @@
+     extras_ = std::move(plan.extras);
+     loras_ = std::move(plan.loras);
+     vram_budget_ = plan.vram_budget;
++    auto_reserve_ = reserve;
+     host_pin_budget_ = plan.host_pin_budget;
+     cuda_graph_ = plan.cuda_graph;
+     strict_fastpath_ = plan.strict_fastpath;
+@@ -600,8 +604,12 @@
+     const gpu::DeviceGuard dg(device_);
+ 
+     const auto t_restore0 = Clock::now();
++    if (auto_reserve_ && !is_parked_ && dit_.has_cache()) {
++      dit_.free_vram(stream);
++      is_parked_ = true;
++    }
+     if (is_parked_) {
+-      (void)dit_.rebudget(vram_budget_, stream);
++      if (!auto_reserve_) (void)dit_.rebudget(vram_budget_, stream);
+       if (strict_fastpath_ && dit_.weights().summary().tier1_partial_pin) {
+         throw std::runtime_error("magi2: --strict-fastpath rejected Tier-1 partial-pin spillover on restore");
+       }
+@@ -676,6 +684,12 @@
+         qopts.device = device_;
+         if (vram_budget_.has_value()) qopts.vram_budget_bytes = *vram_budget_;
+         text_enc_ = qwen35::Encoder::open(text_encoder_path_, tokenizer_path_, qopts);
++      }
++      if (auto_reserve_) {
++        const auto free=cuda::device_vram_info(device_).free_bytes;
++        // A zero Qwen cap means unlimited. Use a positive cap even if the
++        // desktop is suddenly busy so the encoder can select layer streaming.
++        text_enc_->set_vram_budget(std::max<std::size_t>(1,vram::sat_sub(free,auto_reserve_)));
+       }
+       TELA_CHECK(text_enc_->tokenizer() != nullptr, "magi2: Qwen3.5 encoder has no tokenizer");
+       const TokenizedPrompt tok = tokenize_prompt(*text_enc_->tokenizer(), formatted, ref_kinds);
+@@ -834,31 +848,72 @@
+ 
+     const SparkSchedule spark{extras_.spark, extras_.spark_grouped, req.steps, extras_.spark_topk};
+     const bool any_sparse = spark.routes(req.steps - 1);
+-    constexpr std::size_t k_work_headroom = std::size_t(512) << 20;
+-    for (int attempt = 0; attempt < 2; ++attempt) {
+-      const std::size_t need_ws = dit_.workspace_bytes(total_rows, total_rows, sizes, any_sparse, spark.grouped, n_video);
+-      const std::size_t have_ws = dit_.workspace_allocated_bytes();
+-      const std::size_t delta_need = (need_ws > have_ws) ? (need_ws - have_ws) : 0u;
+-      if (delta_need == 0u) break;
+-      const auto vinfo = cuda::try_device_vram_info(device_);
+-      const std::size_t cur_w = dit_.weights().vram_mapped_bytes();
+-      if (!vinfo.has_value() || cur_w == 0u) break;
+-      const std::size_t required_free = checked::add(delta_need, k_work_headroom);
+-      if (vinfo->free_bytes >= required_free) break;
+-      const std::size_t deficit = required_free - vinfo->free_bytes;
+-      const std::size_t target = (cur_w > deficit) ? (cur_w - deficit) : 0u;
+-      if (!dit_.rebudget(target, stream)) break;
+-    }
+-
+-    // Do not reserve a fixed amount of VRAM on small devices. Only reject
+-    // allocations that cannot fit after the resident weights were reduced.
+-    if (const auto vinfo = cuda::try_device_vram_info(device_)) {
+-      const auto required = dit_.workspace_bytes(total_rows, total_rows, sizes, any_sparse, spark.grouped, n_video);
+-      const auto held = dit_.workspace_allocated_bytes();
+-      if (required > held && required - held > vinfo->free_bytes) {
++    if (auto_reserve_) {
++      // Qwen and visual encoders have evicted their allocations. The live
++      // reading already includes the LoRA, coordinate buffers and latents.
++      // Only the still-unallocated workspace and weights compete for space.
++      gpu::sync_setup(stream);
++      dit_.ensure_auto_sigma();
++      auto fit_error = [&](std::size_t need, std::size_t available) {
+         throw std::runtime_error("magi2: sampling VRAM insufficient, need " +
+-          std::to_string((required - held - vinfo->free_bytes + 1048575) >> 20) + " MiB more, free " +
+-          std::to_string(vinfo->free_bytes >> 20) + " MiB. Reduce resolution, duration, fps or references.");
++            std::to_string((vram::sat_sub(need, available) + 1048575) >> 20) + " MiB more, free " +
++            std::to_string(available >> 20) + " MiB after display reserve. Reduce resolution, duration, fps or references.");
++      };
++      // A second pass is reserved for a concurrent allocation by another
++      // program during staging. Never grow again once the upload has begun.
++      std::optional<std::size_t> weight_limit;
++      for (int pass=0; pass<2; ++pass) {
++        throw_if_cancelled(cancel_flag_);
++        const auto current=dit_.weights().vram_mapped_bytes();
++        const auto free=cuda::device_vram_info(device_).free_bytes;
++        const auto pool=vram::sat_add(free,current);
++        const auto usable=std::min(vram::sat_sub(pool,auto_reserve_), vram::usable_bytes(device_,current,0));
++        const auto plan=dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit);
++        if (!plan.fits) fit_error(plan.workspace,usable);
++        if (studio) {
++          write_stderr_locked("[magi2.auto] reserve_mib="+std::to_string(auto_reserve_>>20)+
++                              " free_mib="+std::to_string(free>>20)+
++                              " workspace_mib="+std::to_string((plan.workspace+1048575)>>20)+
++                              " weight_budget_mib="+std::to_string(plan.weights>>20)+"\n");
++        }
++        dit_.apply_cache(plan, stream);
++        if (strict_fastpath_ && dit_.weights().summary().tier1_partial_pin)
++          throw std::runtime_error("magi2: --strict-fastpath rejected Tier-1 partial-pin spillover during automatic placement");
++        const auto required=dit_.workspace_bytes(total_rows,total_rows,sizes,any_sparse,spark.grouped,n_video);
++        const auto delta=vram::sat_sub(required,dit_.workspace_allocated_bytes());
++        const auto remaining=vram::sat_sub(cuda::device_vram_info(device_).free_bytes,auto_reserve_);
++        if (delta<=remaining) break;
++        if (pass || !plan.weights) fit_error(delta,remaining);
++        // Include mapping alignment and driver fluctuations in the retry.
++        weight_limit = vram::sat_sub(plan.weights, checked::add(delta-remaining, std::size_t{2}<<20));
++      }
++    } else {
++      constexpr std::size_t k_work_headroom = std::size_t(512) << 20;
++      for (int attempt = 0; attempt < 2; ++attempt) {
++        const std::size_t need_ws = dit_.workspace_bytes(total_rows, total_rows, sizes, any_sparse, spark.grouped, n_video);
++        const std::size_t have_ws = dit_.workspace_allocated_bytes();
++        const std::size_t delta_need = (need_ws > have_ws) ? (need_ws - have_ws) : 0u;
++        if (delta_need == 0u) break;
++        const auto vinfo = cuda::try_device_vram_info(device_);
++        const std::size_t cur_w = dit_.weights().vram_mapped_bytes();
++        if (!vinfo.has_value() || cur_w == 0u) break;
++        const std::size_t required_free = checked::add(delta_need, k_work_headroom);
++        if (vinfo->free_bytes >= required_free) break;
++        const std::size_t deficit = required_free - vinfo->free_bytes;
++        const std::size_t target = (cur_w > deficit) ? (cur_w - deficit) : 0u;
++        if (!dit_.rebudget(target, stream)) break;
++      }
++
++      // Do not reserve a fixed amount of VRAM on small devices. Only reject
++      // allocations that cannot fit after the resident weights were reduced.
++      if (const auto vinfo = cuda::try_device_vram_info(device_)) {
++        const auto required = dit_.workspace_bytes(total_rows, total_rows, sizes, any_sparse, spark.grouped, n_video);
++        const auto held = dit_.workspace_allocated_bytes();
++        if (required > held && required - held > vinfo->free_bytes) {
++          throw std::runtime_error("magi2: sampling VRAM insufficient, need " +
++            std::to_string((required - held - vinfo->free_bytes + 1048575) >> 20) + " MiB more, free " +
++            std::to_string(vinfo->free_bytes >> 20) + " MiB. Reduce resolution, duration, fps or references.");
++        }
+       }
+     }
+     dit_.prepare_workspace(total_rows, total_rows, sizes, any_sparse, spark.grouped, n_video);
+@@ -1016,7 +1071,7 @@
+         const auto aligned_out = checked::round_up(out_bytes, 256u);
+         std::optional<std::size_t> available;
+         if (const auto info = cuda::try_device_vram_info(device_)) {
+-          available = checked::add(info->free_bytes, codec_arena_.capacity());
++          available = vram::sat_sub(checked::add(info->free_bytes, codec_arena_.capacity()), auto_reserve_);
+         }
+         std::size_t need = 0;
+         const auto plan = reserve_decode(std::max(req.height, req.width), aligned_out, available,
+@@ -1162,6 +1217,7 @@
+   fs::path tokenizer_path_;
+   FamilyExtras extras_{};
+   std::vector<lora::File> loras_;
++  std::size_t auto_reserve_ = 0;
+   std::optional<std::size_t> vram_budget_;
+   std::optional<std::size_t> host_pin_budget_;
+   plan::CudaGraph cuda_graph_ = plan::CudaGraph::auto_;
+--- a/native/tests/cpu/models/magi2_host_spec.cpp
++++ b/native/tests/cpu/models/magi2_host_spec.cpp
+@@ -997,6 +997,73 @@
+   std::printf("PASS magi2_host_spec: motion preview schedule, CTHW, RGB24, frame selection, wire format\n");
+ }
+ 
++void test_auto_cache() {
++  using namespace tela::models::magi2;
++  constexpr std::size_t mib = std::size_t{1} << 20, gib = 1024 * mib;
++  check::require(auto_reserve_bytes("768") == 768 * mib && auto_reserve_bytes("2048") == 2 * gib &&
++                     auto_reserve_bytes("2560") == 2560 * mib, "auto reserve must parse inclusive MiB bounds");
++  for (const char* bad : {"", "767", "2561", "-768", "768MB", "1.5", "auto", "18446744073709551616"}) {
++    check::require(auto_reserve_bytes(bad) == 0, "invalid auto reserve accepted");
++  }
++
++  // The largest piece can be cheaper to keep than to stream through two slots.
++  const std::array<std::size_t, 5> uneven{2048, 256, 256, 256, 256};
++  const auto fixed = [](const AutoLayout&) { return std::size_t{256}; };
++  const auto partial = auto_cache_plan(2816, uneven, 2, fixed);
++  check::require(partial.fits && partial.weights == 2048 && partial.workspace == 768,
++                 "stream slots must use the suffix maximum, not the largest resident piece");
++  check::require(!auto_cache_plan(2815, uneven, 2, fixed).fits, "auto cache must report no fitting prefix");
++  const auto full = auto_cache_plan(3328, uneven, 2, fixed);
++  check::require(full.fits && full.weights == 3072 && full.workspace == 256, "resident model needs no ring");
++
++  std::array<std::size_t, 16> uniform{};
++  uniform.fill(gib);
++  const auto adaptive = [](const AutoLayout& x) { return std::size_t(x.chunks.token_rows) * mib; };
++  const auto large = auto_cache_plan(15 * gib, uniform, 2, adaptive);
++  const auto medium = auto_cache_plan(14 * gib, uniform, 2, adaptive);
++  const auto retry = auto_cache_plan(15 * gib, uniform, 2, adaptive, 8*gib-1);
++  check::require(retry.fits && retry.weights==7*gib, "retry must not grow across a chunk transition");
++  const auto small = auto_cache_plan(7 * gib, uniform, 2, adaptive);
++  check::require(large.fits && large.weights == 9 * gib && large.chunks.token_rows == 4096,
++                 "prefer full chunks above 8 GiB");
++  check::require(medium.fits && medium.weights == 10 * gib && medium.chunks.token_rows == 2048,
++                 "medium chunks can grow residency beyond the 8 GiB transition");
++  check::require(small.fits && small.weights == 4 * gib && small.chunks.token_rows == 1024,
++                 "small chunks can grow residency beyond the 3 GiB transition");
++
++  // Brute-force all prefixes, including zero resident pieces, for each tiny layout.
++  const auto measure = [](const AutoLayout& x) { return std::size_t(x.resident_count < 2 ? 512 : 256); };
++  for (int code = 0; code < 81; ++code) {
++    std::array<std::size_t, 4> pieces{};
++    int digits = code;
++    for (auto& piece : pieces) {
++      piece = 256u * std::size_t(1 + digits % 3);
++      digits /= 3;
++    }
++    for (int slots : {2, 3}) {
++      for (std::size_t available = 0; available <= 3584; available += 128) {
++        bool fits = false;
++        std::size_t weights = 0, workspace = 0, prefix = 0;
++        for (std::size_t i = 0; i <= pieces.size(); ++i) {
++          std::size_t largest = 0;
++          for (std::size_t j = i; j < pieces.size(); ++j) largest = std::max(largest, pieces[j]);
++          const auto need = (i < 2 ? 512u : 256u) + largest * std::min(pieces.size() - i, std::size_t(slots));
++          if (prefix + need <= available) {
++            fits = true;
++            weights = prefix;
++            workspace = need;
++          }
++          if (i < pieces.size()) prefix += pieces[i];
++        }
++        const auto plan = auto_cache_plan(available, pieces, slots, measure);
++        check::require(plan.fits == fits && (!fits || (plan.weights == weights && plan.workspace == workspace)),
++                       "auto cache disagrees with exhaustive prefix search");
++      }
++    }
++  }
++  std::printf("PASS magi2_host_spec: automatic VRAM reserve, suffix ring and adaptive cache\n");
++}
++
+ void test_working_set() {
+   using namespace tela::models::magi2;
+   constexpr std::size_t gb = std::size_t{1} << 30;
+@@ -1028,6 +1095,7 @@
+   return check::run("magi2_host_spec", [] {
+     test_spark_schedule();
+     test_working_set();
++    test_auto_cache();
+     test_motion_preview();
+     const check::ScratchDir tmp("magi2_host_spec");
+     test_config_and_validation(tmp.dir);

@@ -1,0 +1,224 @@
+diff --git a/native/src/models/magi2/windowed.cpp b/native/src/models/magi2/windowed.cpp
+--- a/native/src/models/magi2/windowed.cpp
++++ b/native/src/models/magi2/windowed.cpp
+@@ -10,6 +10,7 @@
+ #include "models/magi2/options.h"
+ #include "models/magi2/sampling.h"
+ #include "models/magi2/vram_plan.h"
++#include "models/magi2/window_preview.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -466,6 +467,7 @@
+ 
+   WindowedSamplingResult result{};
+   result.step_ms.reserve(static_cast<std::size_t>(eff_steps));
++  studio::WindowPreview preview(num_windows, eff_steps, v_ch, req.lat_t, req.lat_w, req.lat_h);
+ 
+   if (seq_steps > 0) {
+     Schedule seq_sched{};
+@@ -646,6 +648,13 @@
+       sreq.audio_shift = req.audio_shift;
+       sreq.step_cache = (seq_steps == eff_steps) ? req.attention : plan::Settings{};
+       sreq.cancel_flag = req.cancel_flag;
++      if (preview.active()) {
++        preview.begin(wi, sp.video_begin, owned_v, win_t, carry_v_global.data());
++        sreq.video_t = win_t;
++        sreq.video_w = req.lat_w;
++        sreq.video_h = req.lat_h;
++        sreq.observer = &preview;
++      }
+ 
+       run_sampling_loop(sreq, sampler_arena, eval_velocity, on_win_step, stream);
+ 
+@@ -677,6 +686,7 @@
+       owned_a = std::max(owned_a, sp.audio_begin + win_a);
+     }
+ 
++    if (seq_steps == eff_steps) preview.full(eff_steps, eff_steps, carry_v_global.data());
+     result.step_ms.insert(result.step_ms.end(), phase1_step_ms.begin(), phase1_step_ms.end());
+   }
+ 
+@@ -783,10 +793,13 @@
+                                                    window::LatentLayout::c_t_hw);
+           if (std::isfinite(ov)) max_ov_l1 = std::max(max_ov_l1, ov);
+         }
++        preview.blend(wi, step + 1, eff_steps, sp.video_begin, win_t,
++                      acc_x0_v.data(), wsum_v.data(), x0_v_w.data());
+         prev_x0_v_w.swap(x0_v_w);
+       }
+ 
+       window::normalize_accum(acc_x0_v.data(), req.lat_t, wsum_v, v_ch, hw, window::LatentLayout::c_t_hw);
++      preview.full(step + 1, eff_steps, acc_x0_v.data());
+       if (win_a > 0) {
+         window::normalize_accum(acc_x0_a.data(), req.n_audio, wsum_a, a_ch, 1, window::LatentLayout::t_c);
+       }
+diff --git a/native/src/models/magi2/window_preview_frames.h b/native/src/models/magi2/window_preview_frames.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_preview_frames.h
+@@ -0,0 +1,59 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace tela::models::magi2::studio::frames {
++
++inline bool due(int first, int step, int last) {
++  return first > 0 && step >= first && step <= last && (step == last || (step - first) % 2 == 0);
++}
++
++// A sample is always in [begin,end). Include both endpoints when possible.
++inline int time_at(int begin, int end, int i, int count) {
++  return count <= 1 ? begin : begin + static_cast<int>(
++      (std::int64_t(i) * (end - begin - 1) + (count - 1) / 2) / (count - 1));
++}
++
++struct Slice {
++  int begin, split, end, offset, count;
++  int size() const { return offset + count; }
++  int time(int i) const {
++    return i < offset ? time_at(0, split, i, offset) : time_at(split, end, i - offset, count);
++  }
++};
++
++// In the sequential pass the pinned prefix belongs to the preceding window.
++// In the blend pass the new prediction takes over at its own left edge.
++inline Slice partial(int begin, int owned, int length, int index) {
++  const int end = begin + length;
++  const int split = std::clamp(owned, begin, end);
++  return {begin, split, end, std::min({40, split, index * 8}), std::min(8, end - split)};
++}
++
++inline Slice complete(int times) {
++  return {0, 0, times, 0, std::min(48, times)};
++}
++
++// Match the single-window 48-channel CTHW view. Only convert selected frames.
++inline void append(std::vector<std::uint8_t>& rgb, const float* data, int times, int t,
++                   std::size_t pixels, float weight = 1.f) {
++  const std::size_t plane = std::size_t(times) * pixels;
++  const std::size_t base = rgb.size();
++  rgb.resize(base + 3 * pixels);
++  for (std::size_t p = 0; p < pixels; ++p) {
++    for (int c = 0; c < 3; ++c) {
++      float sum = 0.f;
++      for (int k = c * 16; k < (c + 1) * 16; ++k)
++        sum += data[std::size_t(k) * plane + std::size_t(t) * pixels + p];
++      const float value = std::tanh((sum / weight) * 0.15f);
++      rgb[base + 3 * p + c] = std::isfinite(value)
++          ? static_cast<std::uint8_t>(std::lround((value + 1.f) * 127.5f)) : 128;
++    }
++  }
++}
++
++}  // namespace tela::models::magi2::studio::frames
+diff --git a/native/src/models/magi2/window_preview.h b/native/src/models/magi2/window_preview.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_preview.h
+@@ -0,0 +1,100 @@
++#pragma once
++
++#include "models/magi2/studio_bridge.h"
++#include "models/magi2/window_preview_frames.h"
++
++namespace tela::models::magi2::studio {
++
++class WindowPreview final : public model::StepObserver {
++ public:
++  WindowPreview(std::size_t windows, int steps, int channels, int times, int width, int height)
++      : times_(times), w_(width), h_(height), pixels_(std::size_t(width) * height) {
++    if (windows < 2 || windows > 1024 || channels != 48 || times < 1 ||
++        width < 1 || height < 1 || width > 192 || height > 192 || !enabled()) return;
++    total_ = static_cast<int>(windows);
++    first_ = preview_first(steps);
++    if (active()) write_stderr_locked("[magi2] window preview enabled\n");
++  }
++
++  bool active() const { return first_ > 0; }
++
++  void begin(std::size_t wi, int start, int owned, int length, const float* carry) {
++    win_ = static_cast<int>(wi) + 1;
++    slice_ = frames::partial(start, owned, length, win_ - 1);
++    carry_ = carry;
++  }
++
++  model::StepAction on_step_x0(const model::StepEvent& ev) override {
++    const auto& s = slice_;
++    if (!frames::due(first_, ev.step, ev.total_steps) || !ev.is_device || !ev.video_x0 ||
++        !carry_ || s.count < 1 || ev.channels != 48 || ev.video_w != w_ || ev.video_h != h_ ||
++        ev.video_t != s.end - s.begin) return model::StepAction::continue_;
++    auto* stream = static_cast<cudaStream_t>(ev.cuda_stream);
++    // The pinned overlap is already available in carry_. Read only new time
++    // slices from the current window. Never allocate another device tensor.
++    std::vector<float> host;
++    try {
++      const std::size_t pitch = pixels_ * sizeof(float);
++      host.resize(pixels_ * s.count * 48u);
++      for (int i = 0; i < s.count; ++i) {
++        const int t = s.time(s.offset + i) - s.begin;
++        CUDA_CHECK(cudaMemcpy2DAsync(host.data() + i * pixels_, s.count * pitch,
++                                     ev.video_x0 + t * pixels_, ev.video_t * pitch, pitch, 48,
++                                     cudaMemcpyDeviceToHost, stream));
++      }
++      gpu::sync_download(stream);
++      publish("seq", win_, ev.step, s, carry_, nullptr, host.data(), s.count, true);
++    } catch (const std::exception&) {
++      gpu::drain_teardown(stream);
++      disable();
++    }
++    return model::StepAction::continue_;
++  }
++
++  void blend(std::size_t wi, int step, int last, int start, int length,
++             const float* accum, const float* weights, const float* current) {
++    // The final window is followed immediately by a normalized full pass.
++    if (!frames::due(first_, step, last) || wi + 1 == std::size_t(total_)) return;
++    const int index = static_cast<int>(wi);
++    const auto s = frames::partial(start, start, length, index);
++    try {
++      publish("mix", index + 1, step, s, accum, weights, current, length, false);
++    } catch (const std::exception&) { disable(); }
++  }
++
++  void full(int step, int last, const float* merged) {
++    if (!frames::due(first_, step, last)) return;
++    try {
++      publish("full", total_, step, frames::complete(times_), nullptr, nullptr, merged, times_, false);
++    } catch (const std::exception&) { disable(); }
++  }
++
++ private:
++  void disable() {
++    first_ = 0;
++    write_stderr_locked("[magi2] window preview unavailable, continuing render\n");
++  }
++
++  void publish(std::string_view phase, int win, int step, const frames::Slice& s, const float* prefix,
++               const float* weights, const float* current, int length, bool packed) {
++    std::vector<std::uint8_t> rgb;
++    rgb.reserve(pixels_ * s.size() * 3u);
++    for (int i = 0; i < s.offset; ++i) {
++      const int t = s.time(i);
++      frames::append(rgb, prefix, times_, t, pixels_, weights ? weights[t] : 1.f);
++    }
++    for (int i = s.offset; i < s.size(); ++i)
++      frames::append(rgb, current, length, packed ? i - s.offset : s.time(i) - s.begin, pixels_);
++    write_stderr_locked(std::format(
++        "[magi2.preview] step={} width={} height={} frames={} mode=latent rev={} win={} total={} stage={} offset={} count={} rgb={}\n",
++        step, w_, h_, s.size(), ++revision_, win, total_, phase, s.offset, s.count, base64::encode(rgb)));
++  }
++
++  int times_, w_, h_;
++  std::size_t pixels_;
++  int first_ = 0, total_ = 0, win_ = 0, revision_ = 0;
++  frames::Slice slice_{};
++  const float* carry_ = nullptr;
++};
++
++}  // namespace tela::models::magi2::studio

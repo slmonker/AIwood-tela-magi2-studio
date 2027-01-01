@@ -1,0 +1,64 @@
+#openPaths,#refinerFolder{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#ffad87;border:1px solid #614439;background:#2a211f}
+#openPaths:enabled:hover,#refinerFolder:enabled:hover,#savePaths:enabled:hover{filter:brightness(1.14)}
+#pathHint{color:#ffbd98;font-size:13px}
+#encoderSummary{min-width:0}
+#encoderSummary span:first-child{flex-shrink:0}
+#encoderName{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;direction:rtl;text-align:left;unicode-bidi:plaintext}
+body:has(#modelDialog[open]){overflow:hidden}
+#modelDialog{margin:auto;max-width:min(780px,96vw);width:96vw;padding:0;max-height:min(920px,93dvh);border:1px solid #43444b;border-radius:18px;color:var(--ink);background:var(--panel);box-shadow:0 32px 100px #0009}
+#modelDialog[open]{display:flex;flex-direction:column}
+#modelDialog::backdrop{background:#08090dc9;backdrop-filter:blur(4px)}
+.libraryTop,.libraryFoot{flex-shrink:0;padding:18px 24px}
+.libraryTop{border-bottom:1px solid var(--line)}
+.libraryTop h2{font-size:20px}
+.libraryTop p{margin:3px 0 0;font-size:13px}
+#pathsClose{font-size:24px;padding:0 6px;line-height:28px}
+.libraryBody{padding:6px 24px 22px;overflow:auto;overscroll-behavior:contain}
+.libraryFoot{border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+#pathMessage,#pathNotes{font-size:13px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-line}
+#pathMessage{max-height:92px;overflow:auto}
+#pathNotes:not(:empty){margin-top:16px}
+#savePaths{color:#28170f;background:var(--orange);font-weight:650;padding:11px 19px}
+.libraryFoot button{white-space:nowrap}
+.librarySection{margin:20px 0 4px;padding-top:16px;border-top:1px solid var(--line)}
+.librarySection h3{margin:0;font-size:15px;font-weight:650}
+.modelField{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:9px;margin-top:13px}
+.modelField label{min-width:0;display:block;font-size:13px;line-height:20px;color:#e2e3e7}
+.modelField small,#modelDialog summary span{font-size:12px;margin-left:9px;color:var(--dim)}
+.modelField input:not([type=checkbox]),.modelField select{margin-top:5px;height:39px;line-height:1.3;color:var(--ink);font-family:inherit;font-size:13px}
+.modelField button{height:39px;min-width:90px;background:#27282f;border:1px solid #404148;color:#eaeaf1;font-size:13px}
+.modelField button:hover:enabled{background:#32333c}
+#modelDialog[data-choosing] .modelField button[aria-busy]{opacity:1;color:var(--orange);border-color:#93543c}
+#modelDialog[data-choosing] #pathMessage{color:#ffd0b2}
+#modelDialog[data-choosing] #pathsCancel,#cancelRefPick{border-color:#985b40;background:#36271f;color:#ffbe97}
+.modelField :is(input,select):disabled{opacity:.55}
+#modelDialog small.ok,#modelDialog summary .ok{color:var(--good)}
+#modelDialog small.warn,#modelDialog summary .warn{color:#ffbd98}
+#modelDialog summary{font-size:14px;font-weight:550}
+#loraPanel>p{font-size:13px;color:#b7bac4;line-height:1.65}
+#loraChoices select{max-width:100%;text-overflow:ellipsis}
+#loraCount{font-variant-numeric:tabular-nums}
+#refinerFolder{padding:7px 11px;white-space:nowrap}
+.refineFolderRow{margin-top:7px;gap:8px;flex-wrap:wrap}
+#refinerState.ok{color:var(--good)}
+#refinerState.warn{color:#ffbd98}
+#refinerHeading{margin:18px 0 8px;flex-wrap:wrap;gap:8px}
+#refinerHeading h3{font-size:14px;margin:0}
+#refinerActions{gap:16px}
+#refinerResults{display:grid;gap:10px;padding:12px 14px;background:var(--field);border:1px solid var(--line);border-radius:10px}
+#refinerResults:empty{display:none}
+#refinerResults div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:baseline;font-size:13px}
+#refinerResults span{color:var(--good);font-weight:550}
+#refinerResults .warn span{color:#ffbd98}
+#refinerResults code{white-space:pre-wrap;font:12px/1.6 Consolas,monospace;overflow-wrap:anywhere;color:#d0d1d8;user-select:text}
+#modelDialog.refinerOnly :is(#folderFields,#scanHeading,#mainChoices,#loraPanel,#runtimePanel,#auxPanel,#refinerPanel>summary){display:none}
+#modelDialog.refinerOnly #refinerPanel{margin:0;padding:0;border:0}
+@media(max-width:600px){
+ #refinerResults div{grid-template-columns:1fr;gap:2px}
+ .libraryTop,.libraryFoot,.libraryBody{padding:14px}
+ .libraryFoot{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+ #pathMessage{width:100%}
+ .modelField button{padding:6px 9px;min-width:66px}
+ .modelField small{display:block;margin:0}
+ #modelDialog{max-height:95dvh}
+}

@@ -1,0 +1,2 @@
+Source: https://github.com/IHaBiS02/ComfyUI-MAGI2-FITQ/tree/187bdd200784b0f4a32f6d15612091e525ffd05f
+Apache-2.0. Runtime sources only. Studio does not register ComfyUI nodes.

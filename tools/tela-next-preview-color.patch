@@ -1,0 +1,153 @@
+diff --git a/native/src/models/magi2/studio_bridge.h b/native/src/models/magi2/studio_bridge.h
+--- a/native/src/models/magi2/studio_bridge.h
++++ b/native/src/models/magi2/studio_bridge.h
+@@ -1,4 +1,6 @@
+ #pragma once
++
++#include "models/magi2/preview_color.h"
+ 
+ #include "core/base64.h"
+ #include "core/check.h"
+@@ -63,14 +65,7 @@
+     gpu::sync_download(stream);
+     const std::size_t plane = pixels * frames;
+     std::vector<std::uint8_t> rgb(plane * 3u);
+-    for (std::size_t i = 0; i < plane; ++i) {
+-      for (int c = 0; c < 3; ++c) {
+-        float sum = 0.f;
+-        for (int k = c * 16; k < (c + 1) * 16; ++k) sum += host[std::size_t(k) * plane + i];
+-        const float value = std::tanh(sum * 0.15f);
+-        rgb[3u * i + c] = std::isfinite(value) ? static_cast<std::uint8_t>(std::lround((value + 1.f) * 127.5f)) : 128;
+-      }
+-    }
++    preview_color::project(rgb.data(), host.data(), plane, plane);
+     write_stderr_locked(std::format("[magi2.preview] step={} width={} height={} frames={} mode=latent rgb={}\n",
+                                     ev.step, ev.video_w, ev.video_h, frames, base64::encode(rgb)));
+   } catch (const std::exception&) {
+diff --git a/native/src/models/magi2/window_preview_frames.h b/native/src/models/magi2/window_preview_frames.h
+--- a/native/src/models/magi2/window_preview_frames.h
++++ b/native/src/models/magi2/window_preview_frames.h
+@@ -1,4 +1,6 @@
+ #pragma once
++
++#include "models/magi2/preview_color.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -44,16 +46,7 @@
+   const std::size_t plane = std::size_t(times) * pixels;
+   const std::size_t base = rgb.size();
+   rgb.resize(base + 3 * pixels);
+-  for (std::size_t p = 0; p < pixels; ++p) {
+-    for (int c = 0; c < 3; ++c) {
+-      float sum = 0.f;
+-      for (int k = c * 16; k < (c + 1) * 16; ++k)
+-        sum += data[std::size_t(k) * plane + std::size_t(t) * pixels + p];
+-      const float value = std::tanh((sum / weight) * 0.15f);
+-      rgb[base + 3 * p + c] = std::isfinite(value)
+-          ? static_cast<std::uint8_t>(std::lround((value + 1.f) * 127.5f)) : 128;
+-    }
+-  }
++  preview_color::project(rgb.data() + base, data + std::size_t(t) * pixels, plane, pixels, weight);
+ }
+ 
+ }  // namespace tela::models::magi2::studio::frames
+diff --git a/native/src/models/magi2/preview_color.h b/native/src/models/magi2/preview_color.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/preview_color.h
+@@ -0,0 +1,94 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++
++namespace tela::models::magi2::studio::preview_color {
++
++// Numeric Wan22 preview calibration from the installed ComfyUI
++// comfy/latent_formats.py (Wan22.latent_rgb_factors and its bias).
++// Input is normalized MAGI-2 denoised x0 in planar CTHW order.
++// No decoder invocation, inverse VAE scaling, or writes to the sampler.
++inline constexpr float factors[48][3] = {
++    {0.0119f, 0.0103f, 0.0046f},
++    {-0.1062f, -0.0504f, 0.0165f},
++    {0.0140f, 0.0409f, 0.0491f},
++    {-0.0813f, -0.0677f, 0.0607f},
++    {0.0656f, 0.0851f, 0.0808f},
++    {0.0264f, 0.0463f, 0.0912f},
++    {0.0295f, 0.0326f, 0.0590f},
++    {-0.0244f, -0.0270f, 0.0025f},
++    {0.0443f, -0.0102f, 0.0288f},
++    {-0.0465f, -0.0090f, -0.0205f},
++    {0.0359f, 0.0236f, 0.0082f},
++    {-0.0776f, 0.0854f, 0.1048f},
++    {0.0564f, 0.0264f, 0.0561f},
++    {0.0006f, 0.0594f, 0.0418f},
++    {-0.0319f, -0.0542f, -0.0637f},
++    {-0.0268f, 0.0024f, 0.0260f},
++    {0.0539f, 0.0265f, 0.0358f},
++    {-0.0359f, -0.0312f, -0.0287f},
++    {-0.0285f, -0.1032f, -0.1237f},
++    {0.1041f, 0.0537f, 0.0622f},
++    {-0.0086f, -0.0374f, -0.0051f},
++    {0.0390f, 0.0670f, 0.2863f},
++    {0.0069f, 0.0144f, 0.0082f},
++    {0.0006f, -0.0167f, 0.0079f},
++    {0.0313f, -0.0574f, -0.0232f},
++    {-0.1454f, -0.0902f, -0.0481f},
++    {0.0714f, 0.0827f, 0.0447f},
++    {-0.0304f, -0.0574f, -0.0196f},
++    {0.0401f, 0.0384f, 0.0204f},
++    {-0.0758f, -0.0297f, -0.0014f},
++    {0.0568f, 0.1307f, 0.1372f},
++    {-0.0055f, -0.0310f, -0.0380f},
++    {0.0239f, -0.0305f, 0.0325f},
++    {-0.0663f, -0.0673f, -0.0140f},
++    {-0.0416f, -0.0047f, -0.0023f},
++    {0.0166f, 0.0112f, -0.0093f},
++    {-0.0211f, 0.0011f, 0.0331f},
++    {0.1833f, 0.1466f, 0.2250f},
++    {-0.0368f, 0.0370f, 0.0295f},
++    {-0.3441f, -0.3543f, -0.2008f},
++    {-0.0479f, -0.0489f, -0.0420f},
++    {-0.0660f, -0.0153f, 0.0800f},
++    {-0.0101f, 0.0068f, 0.0156f},
++    {-0.0690f, -0.0452f, -0.0927f},
++    {-0.0145f, 0.0041f, 0.0015f},
++    {0.0421f, 0.0451f, 0.0373f},
++    {0.0504f, -0.0483f, -0.0356f},
++    {-0.0837f, 0.0168f, 0.0055f},
++};
++inline constexpr float bias[3] = {0.0317f, -0.0878f, -0.1388f};
++
++inline std::uint8_t channel(float value) {
++  if (!std::isfinite(value)) return 128;
++  return static_cast<std::uint8_t>(std::lround(std::clamp((value + 1.f) * 127.5f, 0.f, 255.f)));
++}
++
++// src points at the first requested pixel in channel 0, stride is the
++// distance between channels, and count may cover multiple packed frames.
++// Remove the temporal blend weight before projection. Never scale the bias.
++inline void project(std::uint8_t* dst, const float* src, std::size_t stride,
++                    std::size_t count, float weight = 1.f) {
++  if (!(weight > 0.f) || !std::isfinite(weight)) {
++    std::fill_n(dst, 3 * count, std::uint8_t{128});
++    return;
++  }
++  const float inv = 1.f / weight;
++  for (std::size_t p = 0; p < count; ++p) {
++    float r = 0.f, g = 0.f, b = 0.f;
++    for (std::size_t k = 0; k < 48; ++k) {
++      const float x = src[k * stride + p] * inv;
++      r += x * factors[k][0];
++      g += x * factors[k][1];
++      b += x * factors[k][2];
++    }
++    dst[3 * p]     = channel(r + bias[0]);
++    dst[3 * p + 1] = channel(g + bias[1]);
++    dst[3 * p + 2] = channel(b + bias[2]);
++  }
++}
++}  // namespace tela::models::magi2::studio::preview_color

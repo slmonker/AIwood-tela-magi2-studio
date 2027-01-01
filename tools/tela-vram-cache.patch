@@ -1,0 +1,644 @@
+--- a/native/src/models/magi2/dit.cpp
++++ b/native/src/models/magi2/dit.cpp
+@@ -597,7 +597,7 @@
+   return result;
+ }
+ 
+-void Dit::clear_cache() noexcept {
++void Dit::clear_cache(bool keep_host) noexcept {
+   // Keep the checkpoint layout, LoRAs and sigma slot across placement retries.
+   clear_graph();
+   scratch_arena_.release();
+@@ -606,7 +606,8 @@
+   spark_perm_rows_ = 0;
+   spark_grid_ = {};
+   last_spark_path_.reset();
+-  weights_.release_all();
++  if (keep_host) weights_.clear_placement_for_retry();
++  else weights_.release_all();
+ }
+ 
+ bool Dit::prepare_cache_workspace(const AutoCachePlan& plan) {
+@@ -617,9 +618,9 @@
+          ring_arena_.try_resize(plan.ring) && spark_perm_arena_.try_resize(plan.tables);
+ }
+ 
+-void Dit::apply_cache(const AutoCachePlan& plan, std::size_t floor_bytes, cudaStream_t stream) {
++void Dit::apply_cache(const AutoCachePlan& plan, CacheGuard& guard, cudaStream_t stream) {
+   // Dit::rebudget would drop the already-backed streaming ring.
+-  (void)weights_.rebudget(plan.weights, stream, floor_bytes);
++  (void)weights_.rebudget(plan.weights, stream, &guard);
+ }
+ 
+ void Dit::prepare_workspace(int total_rows, int valid_rows, std::array<int, 3> sizes, bool spark_enabled, bool grouped,
+--- a/native/src/models/magi2/dit.h
++++ b/native/src/models/magi2/dit.h
+@@ -113,9 +113,9 @@
+   AutoCachePlan plan_cache(std::size_t available, int total_rows, std::array<int, 3> sizes,
+                            bool spark_enabled, bool grouped, int target_video_rows,
+                            std::optional<std::size_t> weight_limit, int row_limit=0) const;
+-  void clear_cache() noexcept;
++  void clear_cache(bool keep_host=false) noexcept;
+   bool prepare_cache_workspace(const AutoCachePlan& plan);
+-  void apply_cache(const AutoCachePlan& plan, std::size_t floor_bytes, cudaStream_t stream);
++  void apply_cache(const AutoCachePlan& plan, CacheGuard& guard, cudaStream_t stream);
+   void ensure_auto_sigma() { ensure_sigma_slot(); }
+   bool has_cache() const noexcept { return !weights_.tier_plan().pieces.empty(); }
+   void free_vram(cudaStream_t stream);
+--- a/native/src/models/magi2/dit_weights.cpp
++++ b/native/src/models/magi2/dit_weights.cpp
+@@ -20,6 +20,8 @@
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
++#include <chrono>
++#include <thread>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+@@ -34,6 +36,23 @@
+ #include <vector>
+ 
+ namespace tela::models::magi2 {
++
++void report_cache(std::string_view action, std::size_t free, std::size_t released, std::size_t gain) {
++  write_stderr_locked("[magi2.cache] action="+std::string(action)+" free_mib="+std::to_string(free>>20)+
++      " released_mib="+std::to_string(released>>20)+" gain_mib="+std::to_string(gain>>20)+"\n");
++}
++
++std::size_t cache_reading(CacheGuard& guard, int device, std::size_t first, std::size_t pending) {
++  const auto available=guard.confirm(vram::sat_sub(first,pending), [&] {
++    std::this_thread::sleep_for(std::chrono::milliseconds(16));
++    return vram::sat_sub(cuda::device_vram_info(device).free_bytes,pending);
++  });
++  if (!pending && !guard.reported_hold && available>=guard.trigger() && available<guard.target) {
++    report_cache("hold",available);
++    guard.reported_hold=true;
++  }
++  return available;
++}
+ 
+ std::size_t report_vram(int device, std::string_view phase, std::size_t weights, std::size_t pinned) {
+   const auto free = cuda::device_vram_info(device).free_bytes;
+@@ -1255,14 +1274,13 @@
+   return copies;
+ }
+ 
+-void DitWeights::realize_tiers(std::optional<std::size_t> explicit_vram_budget, cudaStream_t stream, std::size_t floor_bytes) {
++void DitWeights::realize_tiers(std::optional<std::size_t> explicit_vram_budget, cudaStream_t stream, CacheGuard* guard) {
+   const gpu::DeviceGuard dg(opts_.device);
+ 
+-  vram_heap_.release();
+-  tier1_slabs_.clear();
+-  tier2_converted_.clear();
+-  stream_pieces_ = {};
+-  tier1_partial_pin_ = false;
++  // Only the placement loop for this same render can reuse a host prefix.
++  // Regular rebudgets and subsequent renders start from a clean slate.
++  const bool reuse = guard && opts_.defer_residency && !tier1_slabs_.empty();
++  if (!reuse) release_all();
+ 
+   const auto& pieces = impl_->pieces;
+   std::vector<core::PieceSpec> specs(pieces.size());
+@@ -1291,7 +1309,13 @@
+   tin.slab_max_bytes = opts_.slab_max_bytes;
+   tin.max_slabs = opts_.max_slabs;
+   tin.piece_align_bytes = k_align;
+-  plan_ = core::plan_tiers(specs, tin);
++  if (reuse) {
++    TELA_CHECK(reduce_gpu_prefix(plan_,specs,vram_budget,k_align) && plan_.vram_bytes==vram_budget,
++               "magi2: inconsistent weight prefix on cache retry");
++    report_vram(opts_.device,"reuse",0,tier1_pinned_bytes());
++  } else {
++    plan_ = core::plan_tiers(specs, tin);
++  }
+ 
+   vram_offsets_.assign(pieces.size(), std::numeric_limits<std::size_t>::max());
+   stream_indices_.assign(pieces.size(), -1);
+@@ -1301,15 +1325,17 @@
+       vram_heap_.reserve(plan_.vram_bytes);
+       vram_heap_.grow(plan_.vram_bytes, 0, false);
+     } catch (const std::bad_alloc&) {
+-      if (floor_bytes) throw CachePressure{};
++      if (guard) throw CachePressure{};
+       throw;
+     } catch (const std::runtime_error& error) {
+-      if (floor_bytes && std::string_view(error.what()).find("out of memory") != std::string_view::npos)
++      if (guard && std::string_view(error.what()).find("out of memory") != std::string_view::npos)
+         throw CachePressure{};
+       throw;
+     }
+-    if (floor_bytes && report_vram(opts_.device, "mapped", vram_heap_.mapped_bytes()) < floor_bytes)
+-      throw CachePressure{};
++    if (guard) {
++      const auto free=cache_reading(*guard,opts_.device,report_vram(opts_.device,"mapped",vram_heap_.mapped_bytes()));
++      if (guard->rebalance(free,true)) throw CachePressure{guard->target-free};
++    }
+     std::vector<std::byte> stage_buf;
+     std::size_t cursor = 0;
+     for (std::size_t i = 0; i < pieces.size(); ++i) {
+@@ -1325,33 +1351,22 @@
+   }
+ 
+   const auto mapped = vram_heap_.mapped_bytes();
+-  if (floor_bytes && report_vram(opts_.device, "uploaded", mapped) < floor_bytes && mapped)
+-    throw CachePressure{};
+-
+-  // Host registration and first touch can be charged at different times.
+-  // Stop growing at the first overrun. Spill before any stream pointers escape.
+-  const auto free_now = [&]{ return cuda::device_vram_info(opts_.device).free_bytes; };
+-  const auto trim = [&] {
+-    if (!floor_bytes || tier1_slabs_.empty()) return false;
+-    const auto before = tier1_slabs_.size();
+-    if (free_now() >= floor_bytes) return false;
+-    report_vram(opts_.device, "pinned", mapped, tier1_pinned_bytes());
+-    const auto keep = guarded_pin_count(before, floor_bytes, free_now, [&]{tier1_slabs_.pop_back();});
+-    if (keep == before) return false;
+-    core::spill_tier1_from_slab(plan_, keep);
+-    tier1_partial_pin_ = true;
+-    report_vram(opts_.device, "trim", mapped, tier1_pinned_bytes());
+-    return true;
++  if (guard) {
++    const auto free=cache_reading(*guard,opts_.device,report_vram(opts_.device,"uploaded",mapped));
++    if (guard->rebalance(free,mapped!=0)) throw CachePressure{guard->target-free};
++  }
++  // VRAM pressure changes the GPU budget only. Registered host memory is
++  // retained, including a partially staged prefix, until the job is done.
++  const auto verify = [&] {
++    if (!guard) return;
++    const auto free=cache_reading(*guard,opts_.device,cuda::device_vram_info(opts_.device).free_bytes);
++    if (guard->rebalance(free,mapped!=0)) throw CachePressure{guard->target-free};
+   };
+ 
+   tier1_slabs_.reserve(plan_.slabs.size());
+-  for (std::size_t s = 0; s < plan_.slabs.size(); ++s) {
++  for (std::size_t s = tier1_slabs_.size(); s < plan_.slabs.size(); ++s) {
+     const std::size_t slab_bytes = plan_.slabs[s].bytes;
+     if (slab_bytes == 0) continue;
+-    if (floor_bytes && free_now() < floor_bytes) {
+-      tier1_partial_pin_ = core::spill_tier1_from_slab(plan_, s);
+-      break;
+-    }
+     std::unique_ptr<Pinned> slab;
+     bool ok = false;
+     try {
+@@ -1362,6 +1377,8 @@
+     }
+     if (!ok) {
+       slab.reset();
++      // Pin registration failed. Only the new, unregistered suffix streams.
++      if (guard) report_vram(opts_.device,"pinlimit",mapped,tier1_pinned_bytes());
+       if (core::spill_tier1_from_slab(plan_, s)) {
+         tier1_partial_pin_ = true;
+         perf::state().note("magi2_tier1_partial_pin", "tier1_slab_pin_exhausted");
+@@ -1369,22 +1386,22 @@
+       break;
+     }
+     tier1_slabs_.push_back(std::move(slab));
+-    if (trim()) break;
+-  }
+-  if (floor_bytes) report_vram(opts_.device, "pinned", mapped, tier1_pinned_bytes());
+-  trim();
+-
+-  for (std::size_t i = 0; i < pieces.size(); ++i) {
++    verify();
++  }
++  if (guard) report_vram(opts_.device, "pinned", mapped, tier1_pinned_bytes());
++  verify();
++
++  for (std::size_t i = staged_until_; i < pieces.size(); ++i) {
+     const core::PiecePlacement& pl = plan_.pieces[i];
+     if (pl.tier != core::ResidencyTier::host_pinned) continue;
+     TELA_CHECK(pl.slab_index >= 0 && static_cast<std::size_t>(pl.slab_index) < tier1_slabs_.size(),
+                "magi2 weights: invalid Tier-1 slab index");
+     std::byte* dst = tier1_slabs_[static_cast<std::size_t>(pl.slab_index)]->data() + pl.slab_offset_bytes;
+     stage_piece_into_host(static_cast<int>(i), dst);
+-    if (i+1 == pieces.size() || plan_.pieces[i+1].slab_index != pl.slab_index) trim();
+-  }
+-  trim();
+-  if (floor_bytes && mapped && free_now() < floor_bytes) throw CachePressure{};
++    staged_until_ = i+1;
++    if (i+1 == pieces.size() || plan_.pieces[i+1].slab_index != pl.slab_index) verify();
++  }
++  verify();
+ 
+   bool needs_uploader = false;
+   std::size_t max_stream_bytes = 0;
+@@ -1429,11 +1446,11 @@
+   tier_layout_hash_ = h;
+ }
+ 
+-bool DitWeights::rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream, std::size_t floor_bytes) {
++bool DitWeights::rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream, CacheGuard* guard) {
+   TELA_CHECK(impl_ != nullptr, "magi2 weights: rebudget called on empty DitWeights");
+   const std::uint64_t prev_hash = tier_layout_hash_;
+   opts_.vram_budget_bytes = new_vram_budget_bytes;
+-  realize_tiers(new_vram_budget_bytes, stream, floor_bytes);
++  realize_tiers(new_vram_budget_bytes, stream, guard);
+   return tier_layout_hash_ != prev_hash;
+ }
+ 
+@@ -1447,22 +1464,28 @@
+   std::fill(vram_offsets_.begin(), vram_offsets_.end(), std::numeric_limits<std::size_t>::max());
+ }
+ 
+-void DitWeights::release_all() noexcept {
+-  vram_heap_.release();
+-  tier1_slabs_.clear();
+-  tier2_converted_.clear();
+-  stream_pieces_ = {};
++void DitWeights::clear_placement_for_retry() noexcept {
++  // All stream descriptors are rebuilt; none can outlive their backing data.
+   if (uploader_) {
+     uploader_->drain();
+     uploader_->release_gpu();
+     uploader_->release_staging();
+     uploader_.reset();
+   }
++  stream_pieces_ = {};
++  tier2_converted_.clear();
++  vram_heap_.release();
+   vram_offsets_.clear();
+   stream_indices_.clear();
++  tier_layout_hash_ = 0;
++}
++
++void DitWeights::release_all() noexcept {
++  clear_placement_for_retry();
++  tier1_slabs_.clear();
++  staged_until_ = 0;
+   plan_ = {};
+   tier1_partial_pin_ = false;
+-  tier_layout_hash_ = 0;
+ }
+ 
+ PieceSummary DitWeights::summary() const noexcept {
+--- a/native/src/models/magi2/dit_weights.h
++++ b/native/src/models/magi2/dit_weights.h
+@@ -21,7 +21,10 @@
+ 
+ namespace tela::models::magi2 {
+ 
+-struct CachePressure {};
++struct CacheGuard;
++struct CachePressure { std::size_t deficit=0; };
++void report_cache(std::string_view action, std::size_t free, std::size_t released=0, std::size_t gain=0);
++std::size_t cache_reading(CacheGuard& guard, int device, std::size_t first, std::size_t pending=0);
+ std::size_t report_vram(int device, std::string_view phase, std::size_t weights = 0, std::size_t pinned = 0);
+ 
+ struct AdapterWeights {
+@@ -127,9 +130,10 @@
+                          cudaStream_t stream);
+   static DitWeights load(const std::filesystem::path& checkpoint_path, cudaStream_t stream);
+ 
+-  bool rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream, std::size_t floor_bytes = 0);
++  bool rebudget(std::optional<std::size_t> new_vram_budget_bytes, cudaStream_t stream, CacheGuard* guard = nullptr);
+   void release_vram() noexcept;
+   void release_all() noexcept;
++  void clear_placement_for_retry() noexcept;
+ 
+   const Config& config() const noexcept { return cfg_; }
+   const QuantSummary& quant_summary() const noexcept { return quant_; }
+@@ -174,9 +178,10 @@
+   std::uint64_t weights_hash_ = 0;
+   std::uint64_t tier_layout_hash_ = 0;
+   bool tier1_partial_pin_ = false;
++  std::size_t staged_until_ = 0;
+ 
+   void build_layout();
+-  void realize_tiers(std::optional<std::size_t> explicit_vram_budget, cudaStream_t stream, std::size_t floor_bytes = 0);
++  void realize_tiers(std::optional<std::size_t> explicit_vram_budget, cudaStream_t stream, CacheGuard* guard = nullptr);
+   void stage_piece_into_host(int piece_idx, std::byte* dst) const;
+   std::vector<Copy> build_tier2_copies(int piece_idx);
+   void compute_tier_layout_hash() noexcept;
+--- a/native/src/models/magi2/memory_policy.h
++++ b/native/src/models/magi2/memory_policy.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "core/checked.h"
++#include "core/tier_plan.h"
+ 
+ #include <algorithm>
+ #include <span>
+@@ -96,16 +97,79 @@
+   return {0,0,working_set(0),false};
+ }
+ 
+-// Registered host memory can also affect the driver free-memory counter.
+-// Recheck after each release. The caller publishes stream pointers only
+-// after the surviving prefix has been finalized.
+-template<class Read, class Drop>
+-std::size_t guarded_pin_count(std::size_t count, std::size_t target, Read read_free, Drop drop_last) {
+-  while (count && read_free()<target) {
+-    drop_last();
+-    --count;
+-  }
+-  return count;
++// The desktop/preview target includes discretionary slack. Keep the WDDM
++// floor mandatory. Manual placement has target == floor, hence no slack.
++// One instance lasts for the entire render, including any replanning passes.
++struct CacheGuard {
++  std::size_t target, floor;
++  bool reported_hold=false;
++  static constexpr std::size_t mib=std::size_t{1}<<20;
++
++  constexpr std::size_t trigger() const noexcept {
++    if (target<=floor) return floor;
++    return target-std::min({target/16,128*mib,(target-floor)/2});
++  }
++
++  template<class Read>
++  std::size_t confirm(std::size_t free, Read recheck) const {
++    // With the sampling buffers already backed, remeasure a soft shortfall
++    // once before discarding a multi-GiB host slab. Never delay a hard low.
++    return free>=floor && free<trigger() ? recheck() : free;
++  }
++  constexpr bool rebalance(std::size_t free, bool has_weights) const noexcept {
++    return free<floor || (has_weights && free<trigger());
++  }
++  constexpr std::size_t smaller_budget(std::size_t current, std::size_t deficit) const noexcept {
++    // An allocation error with no reliable size still uses the conservative path.
++    if (!deficit) return current/2;
++    const auto remain=current>deficit ? current-deficit : 0;
++    return remain>128*mib ? remain-128*mib : 0;
++  }
++};
++
++// A GPU budget decrease never invalidates earlier host staging. The same
++// pieces, slabs and offsets are retained for this render. Formerly resident
++// pieces join the stream without changing any host pointer or scratch plan.
++inline bool reduce_gpu_prefix(core::TierPlan& plan,std::span<const core::PieceSpec> specs,
++                              std::size_t limit,std::size_t alignment) {
++  if (specs.size()!=plan.pieces.size() || limit>plan.vram_bytes) return false;
++  std::size_t retained=0;
++  bool full=false;
++  for (std::size_t i=0;i<specs.size();++i) {
++    auto& place=plan.pieces[i];
++    if (place.tier!=core::ResidencyTier::vram || specs[i].bytes==0) continue;
++    const auto bytes=checked::align_up(specs[i].bytes,alignment);
++    if (!full && bytes<=limit-retained) {
++      retained+=bytes;
++    } else {
++      full=true;
++      place.tier=core::ResidencyTier::disk;
++      plan.disk_bytes=checked::add(plan.disk_bytes,bytes);
++      --plan.vram_count;
++      ++plan.disk_count;
++    }
++  }
++  plan.vram_bytes=retained;
++  return true;
++}
++
++// Dry-run both layouts against the same safe pool. Do not force a tiny
++// inner batch just because a sequence is long. Limit both the added scratch
++// and the amount displaced from the resident weight prefix.
++inline bool prefer_wide(const AutoCachePlan& compact, const AutoCachePlan& wide,std::size_t pool) {
++  constexpr auto mib=CacheGuard::mib;
++  const auto fits=[&](const AutoCachePlan& plan) {
++    return plan.fits && plan.workspace<=pool && plan.weights<=pool-plan.workspace;
++  };
++  if (!fits(wide)) return false;
++  if (!fits(compact)) return true;
++  if (wide.chunks.token_rows<compact.chunks.token_rows || wide.chunks.expert_rows<compact.chunks.expert_rows)
++    return false;
++  if (wide.chunks.token_rows==compact.chunks.token_rows && wide.chunks.expert_rows==compact.chunks.expert_rows)
++    return false;
++  const auto more_work=wide.workspace>compact.workspace ? wide.workspace-compact.workspace : 0;
++  const auto less_cache=wide.weights<compact.weights ? compact.weights-wide.weights : 0;
++  return more_work<=std::min(256*mib,pool/64) && less_cache<=std::min(512*mib,pool/32);
+ }
+ 
+ // Only cap the inner GEMM/MoE batches, never the attention context,
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -938,19 +938,25 @@
+       const auto target = std::max(steady, auto_reserve_);
+       std::optional<std::size_t> weight_limit = auto_reserve_ ? std::nullopt : vram_budget_;
+       if (retry_) weight_limit=0;
++      CacheGuard guard{target,steady};
++      int batch_retry=0;
+       for (int pass=0;; ++pass) {
+         throw_if_cancelled(cancel_flag_);
+         if (pass) report_vram(device_, "retry", dit_.weights().vram_mapped_bytes(),
+                               dit_.weights().tier1_pinned_bytes());
+-        dit_.clear_cache();
++        dit_.clear_cache(pass!=0);
+         const auto free = cuda::device_vram_info(device_).free_bytes;
+         const auto pool = vram::usable_bytes(device_,0,0);
+         // Allow for map granularity and uploader staging. On memory-starved
+         // devices prefer the smallest streaming layout to losing the render.
+         auto reserve = target;
+         auto usable = std::min(pool,vram::sat_sub(free,checked::add(reserve,std::size_t{256}<<20)));
+-        const int limit = auto_reserve_ ? auto_row_limit(free,total_rows,pass,retry_) : 0;
++        const int limit = auto_reserve_ ? auto_row_limit(free,total_rows,batch_retry,retry_) : 0;
+         auto plan = dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,limit);
++        if (auto_reserve_ && !retry_ && batch_retry==0 && limit>0 && plan.fits) {
++          const auto wide=dit_.plan_cache(usable,total_rows,sizes,any_sparse,spark.grouped,n_video,weight_limit,0);
++          if (prefer_wide(plan,wide,usable)) plan=wide;
++        }
+         if (auto_reserve_ && !plan.fits && limit!=256) {
+           for (int rows : {512,256}) {
+             if (limit && rows>=limit) continue;
+@@ -970,6 +976,9 @@
+               std::to_string((vram::sat_sub(plan.workspace,usable)+1048575)>>20) + " MiB more, free " +
+               std::to_string(usable>>20) + " MiB after display reserve. Reduce resolution, duration, fps or references.");
+         }
++        guard.target=reserve;
++        write_stderr_locked("[magi2.cache] target_mib="+std::to_string(reserve>>20)+
++            " trigger_mib="+std::to_string(guard.trigger()>>20)+" floor_mib="+std::to_string(steady>>20)+"\n");
+         write_stderr_locked("[magi2.auto] reserve_mib="+std::to_string(reserve>>20)+
+                             " free_mib="+std::to_string(free>>20)+
+                             " workspace_mib="+std::to_string((plan.workspace+1048575)>>20)+
+@@ -977,26 +986,34 @@
+         if (auto_reserve_) write_stderr_locked("[magi2.chunks] tokens="+std::to_string(plan.chunks.token_rows)+
+              " experts="+std::to_string(plan.chunks.expert_rows)+" rows="+std::to_string(total_rows)+"\n");
+         if (!dit_.prepare_cache_workspace(plan)) {
+-          if (pass >= 2 || (!auto_reserve_ && !plan.weights)) {
++          if (pass >= (auto_reserve_?3:2) || (!plan.weights && batch_retry>=2) || (!auto_reserve_ && !plan.weights)) {
+             dit_.clear_cache();
+             throw std::runtime_error("magi2: sampling VRAM insufficient for streaming workspace. Reduce resolution, duration, fps or references.");
+           }
++          batch_retry=pass+1;
+           weight_limit = auto_reserve_ && !pass ? plan.weights/2 : 0;
+           continue;
+         }
+         const auto remaining = report_vram(device_, "workspace");
+         try {
+-          if (plan.weights > vram::sat_sub(remaining,reserve)) throw CachePressure{};
+-          dit_.apply_cache(plan,reserve,stream);
++          const auto projected=cache_reading(guard,device_,remaining,plan.weights);
++          if (guard.rebalance(projected,plan.weights!=0)) throw CachePressure{reserve-projected};
++          dit_.apply_cache(plan,guard,stream);
+           const auto& weights = dit_.weights();
+-          const auto ready = report_vram(device_, "ready", weights.vram_mapped_bytes(), weights.tier1_pinned_bytes());
+-          if (ready < reserve && plan.weights) throw CachePressure{};
+-        } catch (const CachePressure&) {
+-          // Only the optional cache is retried. Bound I/O to one smaller
+-          // placement and a final streaming-only pass.
+-          if (pass >= 2 || !plan.weights)
++          const auto ready = cache_reading(guard,device_,
++              report_vram(device_, "ready", weights.vram_mapped_bytes(), weights.tier1_pinned_bytes()));
++          if (guard.rebalance(ready,plan.weights!=0)) throw CachePressure{reserve-ready};
++        } catch (const CachePressure& pressure) {
++          if (pass>=(auto_reserve_?3:2) || !plan.weights)
+             throw std::runtime_error("magi2: sampling VRAM insufficient during weight placement.");
+-          weight_limit = pass ? 0 : plan.weights/2;
++          // A measured miss can usually be fixed by moving one or a few
++          // pieces. Preserve throughput unless allocations actually failed.
++          const bool measured_soft = pressure.deficit && pressure.deficit<=reserve-steady;
++          const bool stream_all = pass>=2 || (pass && !measured_soft);
++          weight_limit = stream_all ? 0 : guard.smaller_budget(plan.weights,pressure.deficit);
++          if (!pressure.deficit || !*weight_limit || pressure.deficit>reserve-steady)
++            batch_retry=pass+1;
++          report_cache("rebalance",cuda::device_vram_info(device_).free_bytes);
+           continue;
+         }
+         if (strict_fastpath_ && dit_.weights().summary().tier1_partial_pin)
+--- a/native/tests/cpu/models/magi2_host_spec.cpp
++++ b/native/tests/cpu/models/magi2_host_spec.cpp
+@@ -1082,40 +1082,101 @@
+ 
+ void test_guarded_pin_replay() {
+   using namespace tela::models::magi2;
+-  constexpr std::size_t mib = std::size_t{1} << 20;
+-  const auto target = auto_reserve_bytes("2560");
+-  // Replay the observed headroom losses as synthetic, reversible slab costs.
+-  // The logs do not identify the source of the extra usage.
+-  auto replay = [&](std::size_t before, std::size_t workspace, std::size_t weights,
+-                    std::size_t extra, std::size_t expected_kept) {
+-    const auto headroom = (before - workspace - weights) * mib;
+-    const auto per_slab = 128 * mib;
+-    std::size_t charged = extra * mib;
+-    const auto count = (charged + per_slab - 1) / per_slab;
+-    std::size_t drops = 0;
+-    auto read_free = [&] { return headroom - std::min(headroom, charged); };
+-    auto drop_last = [&] {
+-      check::require(charged != 0, "pin guard dropped an absent slab");
+-      charged -= charged % per_slab ? charged % per_slab : per_slab;
+-      ++drops;
+-    };
+-    check::require(read_free() < target, "replay must begin below the display reserve");
+-    const auto kept = guarded_pin_count(count, target, read_free, drop_last);
+-    check::require(kept == expected_kept && kept + drops == count && read_free() >= target,
+-                   "pin guard must protect the workspace and reserve with minimum cache loss");
+-    check::require(guarded_pin_count(kept, target, read_free, drop_last) == kept && kept + drops == count,
+-                   "a satisfied pin guard must leave the cache intact");
+-  };
+-  replay(30886, 13933, 14081, 10884, 2);
+-  replay(30926, 8153, 19965, 6068, 1);
+-  // 15905 MiB left before the workspace gives 1972 MiB, 588 MiB below target.
+-  replay(15905 + 588, 13933, 0, 588, 0);
+-  std::size_t drops = 0;
+-  const auto exact = guarded_pin_count(3, target, [&] { return target; }, [&] { ++drops; });
+-  check::require(exact == 3 && drops == 0, "pin guard must preserve slabs at the exact reserve");
+-  const auto none = guarded_pin_count(3, target, [] { return std::size_t{0}; }, [&] { ++drops; });
+-  check::require(none == 0 && drops == 3, "pin guard must stop at zero if free memory does not recover");
+-  std::printf("PASS magi2_host_spec: guarded pinning, workspace-first replay and empty cache\n");
++  constexpr auto mib=CacheGuard::mib;
++  CacheGuard g{3072*mib,1280*mib};
++  check::require(g.trigger()==2944*mib,"preview target tolerance");
++  for (std::size_t target=768;target<=4096;target+=64) {
++    for (std::size_t floor: {512u,640u,960u,1280u}) {
++      CacheGuard small{std::max(floor,target)*mib,floor*mib};
++      check::require(small.trigger()>=small.floor && small.trigger()<=small.target &&
++          small.target-small.trigger()<=128*mib && small.target-small.trigger()<=small.target/16 &&
++          small.trigger()-small.floor>=(small.target-small.floor)/2, "guard exceeded safety margin");
++      check::require(!small.rebalance(small.trigger(),true) && small.rebalance(small.trigger()-1,true) &&
++                     small.rebalance(small.floor-1,false), "guard boundary");
++    }
++  }
++  int reads=0;
++  auto reread=[&]{++reads;return 3078*mib;};
++  // 5090 D, 896 x 512 at 25 fps. Previously 18,091 MiB of pins were dropped.
++  for (const auto f:{3336u,3188u,3190u,3068u,3087u,3068u,3086u,3068u,3097u,3078u,2944u}) {
++    const auto value=g.confirm(f*mib,reread);
++    check::require(!g.rebalance(value,true) && !reads,"4 MiB dips must not trigger replan");
++  }
++  check::require(g.confirm(2900*mib,reread)==3078*mib && reads==1,"transient should recover");
++  check::require(g.confirm(1200*mib,reread)==1200*mib && reads==1,"hard limit must be immediate");
++  check::require(g.rebalance(g.confirm(2800*mib,[]{return 2810*mib;}),true),"persistent shortfall");
++  check::require(g.smaller_budget(13644*mib,g.target-2810*mib)==13254*mib &&
++                 g.smaller_budget(128*mib,129*mib)==0 && g.smaller_budget(1024*mib,0)==512*mib,
++                 "GPU weight cut must reflect the measured shortfall");
++  check::require(!g.rebalance(2800*mib,false) && g.rebalance(1279*mib,false),"zero weight floor");
++  // Earlier traces: simulate the same loss even with the workspace reserved.
++  // Replan only the GPU prefix; do not assume that unpinning RAM cures it.
++  const auto replay=[&](std::size_t before,std::size_t work,std::size_t weights,std::size_t extra) {
++    CacheGuard guard{2560*mib,1280*mib};
++    const auto pool=(before-work-extra)*mib;
++    const auto budget=weights*mib;
++    // A pressure snapshot cannot be negative. A missing allocation size
++    // first halves the cap and the last pass may stream the whole prefix.
++    const auto free=pool>budget ? pool-budget : 0;
++    check::require(guard.rebalance(free,true),"old pressure missed");
++    const auto smaller=guard.smaller_budget(budget,free ? guard.target-free : 0);
++    const auto projected=pool>smaller ? pool-smaller : 0;
++    const auto final_cap=guard.rebalance(projected,smaller!=0) ? 0 : smaller;
++    check::require(smaller<budget && final_cap<=pool && pool-final_cap>=guard.floor &&
++                  !guard.rebalance(pool-final_cap,final_cap!=0),"bounded fallback missed floor");
++  };
++  replay(30886,13933,14081,10884);
++  replay(30926,8153,19965,6068);
++  check::require(!CacheGuard{2560*mib,1280*mib}.rebalance(1972*mib,false),
++                 "backed workspace at zero GPU residency may use discretionary headroom");
++  std::printf("PASS magi2_host_spec: 5090 D trace, confirmed pressure, proportional GPU budget, hard floor\n");
++}
++
++void test_host_retention() {
++  using namespace tela::models::magi2;
++  using T=tela::core::ResidencyTier;
++  constexpr auto mib=CacheGuard::mib;
++  std::array<tela::core::PieceSpec,9> pieces{};
++  for (auto& piece:pieces) piece.bytes=256*mib;
++  pieces[1].bytes-=1; // exercise 256-byte alignment
++  tela::core::TierPlan plan{};
++  plan.pieces={{T::vram},{T::vram},{T::vram},{T::vram},
++               {T::host_pinned,0,0},{T::host_pinned,0,256*mib},{T::disk},
++               {T::host_pinned,1,0},{T::disk}};
++  plan.slabs={{512*mib,4,2},{256*mib,7,1}};
++  plan.vram_count=4; plan.host_pinned_count=3; plan.disk_count=2;
++  plan.vram_bytes=1024*mib; plan.host_pinned_bytes=768*mib; plan.disk_bytes=512*mib;
++  const auto* original=plan.slabs.data();
++  for (const int keep:{4,3,1,0,0}) {
++    const auto wanted=keep*256*mib;
++    check::require(reduce_gpu_prefix(plan,pieces,wanted,256u),"valid prefix reduction");
++    check::require(plan.vram_bytes==wanted && plan.vram_count==keep && plan.disk_count==6-keep &&
++                   plan.disk_bytes==1536*mib-wanted,"incorrect residency accounting");
++    for(int i=0;i<4;++i)
++      check::require(plan.pieces[i].tier==(i<keep?T::vram:T::disk),"noncontiguous VRAM prefix");
++    check::require(plan.host_pinned_bytes==768*mib && plan.host_pinned_count==3 &&
++                   plan.slabs.data()==original && plan.slabs.size()==2 &&
++                   plan.pieces[4].tier==T::host_pinned && plan.pieces[4].slab_index==0 &&
++                   plan.pieces[5].tier==T::host_pinned && plan.pieces[5].slab_offset_bytes==256*mib &&
++                   plan.pieces[7].tier==T::host_pinned && plan.pieces[7].slab_index==1,
++                   "GPU budget change invalidated host plan");
++  }
++  check::require(!reduce_gpu_prefix(plan,pieces,mib,256u) && !reduce_gpu_prefix(plan,{},0,256u),
++                 "do not reuse across incompatible plans");
++  const AutoCachePlan compact{13644*mib,13904*mib,{1024,1024,0},true};
++  auto wider=compact;
++  wider.chunks={4096,8192,0};
++  wider.workspace=13933*mib;
++  wider.weights-=436*mib;
++  check::require(prefer_wide(compact,wider,27560*mib),"long clip with comparable workspace");
++  check::require(!prefer_wide(compact,wider,27000*mib),"cannot exceed safe pool");
++  wider.weights-=1024*mib;
++  check::require(!prefer_wide(compact,wider,27560*mib),"avoid large eviction for chunk size");
++  wider.workspace+=512*mib;
++  check::require(!prefer_wide(compact,wider,30000*mib),"avoid expensive workspace");
++  wider.fits=false;
++  check::require(!prefer_wide(compact,wider,30000*mib),"unavailable layout");
++  std::printf("PASS magi2_host_spec: replan GPU prefix, keep RAM offsets, choose wider batches within budget\n");
+ }
+ 
+ void test_working_set() {
+@@ -1151,6 +1212,7 @@
+     test_working_set();
+     test_auto_cache();
+     test_guarded_pin_replay();
++    test_host_retention();
+     test_motion_preview();
+     const check::ScratchDir tmp("magi2_host_spec");
+     test_config_and_validation(tmp.dir);

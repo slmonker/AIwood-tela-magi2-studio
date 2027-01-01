@@ -1,0 +1,55 @@
+diff --git a/native/src/core/safetensors.cpp b/native/src/core/safetensors.cpp
+--- a/native/src/core/safetensors.cpp
++++ b/native/src/core/safetensors.cpp
+@@ -13,6 +13,7 @@
+ #include <bit>
+ #include <cstring>
+ #include <limits>
++#include <map>
+ #include <set>
+ #include <stdexcept>
+ 
+@@ -280,6 +281,11 @@
+   if (external && (!header.contains("__metadata__") ||
+                    header.at("__metadata__").value("archive_bytes", std::size_t(0)) != map_bytes))
+     fail(file_, "VAE archive size differs from Studio tensor map");
++  // The Studio EAR .pyt archive ties several activation parameters to the
++  // same storage. Only the external EAR reader above maps this archive type.
++  const bool ear = external && file_.filename() == "ear.tmap" &&
++                   header.at("__metadata__").value("role", std::string{}) == "ear";
++  std::map<std::pair<std::size_t, std::size_t>, std::vector<std::int64_t>> ear_shapes;
+   spans.reserve(header.size());
+   for (const auto& [name, entry] : header.items()) {
+     if (name == "__metadata__") {
+@@ -305,9 +311,10 @@
+     if (begin_u64 > end_u64 || end_u64 > data_bytes) fail(shard_path, who + "data_offsets run past the file");
+     const std::size_t begin = static_cast<std::size_t>(begin_u64);
+     const std::size_t end = static_cast<std::size_t>(end_u64);
+-    if (begin < end) spans.emplace_back(begin, end);
+-
+-    if (!key_prefix.empty() && !name.starts_with(key_prefix)) continue;
++    if (!ear && begin < end) spans.emplace_back(begin, end);
++
++    const bool selected = key_prefix.empty() || name.starts_with(key_prefix);
++    if (!selected && !ear) continue;
+ 
+     const std::string dtype_str = entry["dtype"];
+     const auto found =
+@@ -327,6 +334,17 @@
+     std::size_t expected_bytes = 0;
+     if (!byte_size_checked(view.shape, found->size, expected_bytes) || view.bytes != expected_bytes)
+       fail(shard_path, who + "data_offsets disagree with shape and dtype");
++    // Check even filtered EAR entries for alignment, F32 and identical shape.
++    // Keep each distinct span for the normal partial-overlap check below.
++    if (ear && begin < end) {
++      const auto [it, inserted] = ear_shapes.try_emplace(std::pair{begin, end}, view.shape);
++      if (inserted) {
++        spans.emplace_back(begin, end);
++      } else if (it->second != view.shape) {
++        fail(shard_path, who + "incompatible shapes for shared EAR storage");
++      }
++    }
++    if (!selected) continue;
+     view.data = data + begin;
+ 
+     if (!tensors_.emplace(name, std::move(view)).second) fail(shard_path, who + "duplicate tensor across shards");

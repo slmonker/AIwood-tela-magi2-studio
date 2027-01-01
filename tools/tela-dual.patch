@@ -1,0 +1,202 @@
+--- a/native/src/core/os/fs.cpp
++++ b/native/src/core/os/fs.cpp
+@@ -130,7 +130,166 @@
+ 
+ }
+ 
++#ifdef _WIN32
++// Included in core/os/fs.cpp, Windows only, inside tela::os. No MappedFile ABI changes.
++// One 2 MiB range per N ranges is read from a verified secondary file.
++// The source remains a complete checkpoint, including the tail of the final stripe.
++struct DualStripe {
++  static constexpr size_t chunk = 2ull << 20;
++  struct Handle {
++    HANDLE value = INVALID_HANDLE_VALUE;
++    Handle() = default;
++    Handle(const Handle&) = delete;
++    Handle& operator=(const Handle&) = delete;
++    ~Handle(){ if (value != INVALID_HANDLE_VALUE && value) CloseHandle(value); }
++    bool ok() const {return value!=nullptr && value!=INVALID_HANDLE_VALUE;}
++  };
++  Handle aux, plain;
++  size_t period = 0, end = 0;
++  std::atomic<bool> bad{false};
++  struct Stats {
++    std::atomic<size_t> main{0}, second{0}, count{0}, failed{0};
++    void log() const noexcept {
++      std::fprintf(stderr,"[magi2.dual] files=%llu primary_mib=%llu secondary_mib=%llu fallback=%llu\n",
++        (unsigned long long)count.load(),(unsigned long long)(main.load()>>20),
++        (unsigned long long)(second.load()>>20),(unsigned long long)failed.load());
++      std::fflush(stderr);
++    }
++    ~Stats(){if(count.load())log();}
++  };
++  static Stats& stats(){ static Stats s; return s; }
++  static bool matches(HANDLE file, const uint64_t* p) {
++    BY_HANDLE_FILE_INFORMATION i{};
++    if(!GetFileInformationByHandle(file,&i) || GetFileType(file)!=FILE_TYPE_DISK ||
++        (i.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) return false;
++    const auto pair=[](DWORD high,DWORD low){return (uint64_t(high)<<32)|low;};
++    return i.dwVolumeSerialNumber==p[0] && pair(i.nFileIndexHigh,i.nFileIndexLow)==p[1] &&
++           pair(i.nFileSizeHigh,i.nFileSizeLow)==p[2] && pair(i.ftLastWriteTime.dwHighDateTime,i.ftLastWriteTime.dwLowDateTime)==p[3];
++  }
++  static bool supported(const fs::path& root, const fs::path& path, size_t length) {
++    if(!root.is_absolute() || root.root_name().native().size()!=2 ||
++       root.native()[0]<L'A' || root.native()[0]>L'Z' || root.native()[1]!=L':')return false;
++    const auto name=path.filename().wstring();
++    if(name.empty() || name.find_first_of(L":/\\")!=std::wstring::npos)return false;
++    auto ext=path.extension().wstring();
++    for(auto& c:ext)if(c>=L'A' && c<=L'Z')c+=L'a'-L'A';
++    const auto rel=root.relative_path();
++    if(rel==fs::path(L"TELA-MAGI2-Cache/v1/w4") || rel==fs::path(L"TELA-MAGI2-Cache/v1/i8"))
++      return length>(4ull<<30) && name.starts_with(L"model-") && ext==L".safetensors";
++    if(rel.parent_path().parent_path()!=fs::path(L"TELA-MAGI2-Cache/v2"))return false;
++    const auto key=rel.filename().wstring();
++    if(key.size()!=16 || key.find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)return false;
++    const auto role=rel.parent_path().filename().wstring();
++    if(role==L"gguf")return ext==L".gguf";
++    if(ext!=L".safetensors")return false;
++    for(auto candidate:{L"w4",L"i8",L"i4c",L"w3",L"qtip2",L"qmix",L"e8p2",L"exl2",L"exl3",
++                        L"exl4",L"exlm",L"fp8",L"nvfp4",L"bf16"})
++      if(role==candidate)return true;
++    return false;
++  }
++  static std::unique_ptr<DualStripe> open(const fs::path& path,HANDLE file,size_t length) noexcept {
++    try {
++      if(length<(32ull<<20)) return {};
++      wchar_t dir[128]{};
++      const DWORD n=GetEnvironmentVariableW(L"TELA_MAGI2_STRIPES",dir,128);
++      if(n==0 || n>=128) return {};
++      const fs::path root(dir);
++      if(!supported(root,path,length))return {};
++      const auto name=path.filename().wstring();
++      const auto marker=root/(name+L".ready");
++      Handle meta;
++      meta.value=CreateFileW(marker.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
++      DWORD got=0;
++      uint64_t m[14]{};
++      BY_HANDLE_FILE_INFORMATION tag{};
++      if(!meta.ok() || !GetFileInformationByHandle(meta.value,&tag) ||
++         (tag.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
++         tag.nFileSizeHigh || tag.nFileSizeLow!=sizeof(m) ||
++         !ReadFile(meta.value,m,sizeof(m),&got,nullptr) || got!=sizeof(m) ||
++         m[0]!=0x3153454c49544f46ull ||
++         !(m[1]==2 || m[1]==3 || m[1]==4 || m[1]==6 || m[1]==8 || m[1]==10 || m[1]==12) || !matches(file,m+2) ||
++         m[4]!=length || m[8]!=length/(chunk*m[1])*chunk || m[6]==m[2])return {};
++      auto t = std::make_unique<DualStripe>();
++      const auto stripe=root/(name+L".stripe");
++      t->aux.value=CreateFileW(stripe.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
++              FILE_FLAG_OVERLAPPED|FILE_FLAG_NO_BUFFERING|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
++      if(!t->aux.ok() || !matches(t->aux.value,m+6))return {};
++      t->plain.value=ReOpenFile(t->aux.value,GENERIC_READ,FILE_SHARE_READ,FILE_FLAG_OVERLAPPED|FILE_FLAG_SEQUENTIAL_SCAN);
++      if(!t->plain.ok())return {};
++      t->period=chunk*m[1]; t->end=m[8]*m[1];
++      const auto cnt=stats().count.fetch_add(1)+1;
++      if(cnt==1)stats().log();
++      return t;
++    } catch(...) {return {};}
++  }
++  // OVERLAPPED requests point into the caller's original pinned or pageable buffer.
++  // Drain every request (including after a short read) before returning or re-reading from F.
++  struct Batch {
++    static constexpr unsigned capacity=16;
++    struct Request {
++      Handle event;
++      OVERLAPPED ov{};
++      HANDLE source=nullptr;
++      DWORD size=0;
++    } req[capacity];
++    bool read(HANDLE primary,HANDLE secondary,size_t start,void* ptr,size_t bytes,size_t period,size_t end,size_t& second) noexcept {
++      auto* dst=static_cast<std::byte*>(ptr);
++      size_t left=bytes;
++      while(left){
++        unsigned pending=0;
++        bool success=true;
++        while(pending<capacity && left){
++          auto& r=req[pending];
++          if(!r.event.ok())r.event.value=CreateEventW(nullptr, TRUE, FALSE, nullptr);
++          if(!r.event.ok() || !ResetEvent(r.event.value)){success=false;break;}
++          const size_t delta=start%period;
++          const bool use_aux=start<end && delta<chunk;
++          const size_t pos=use_aux?(start/period)*chunk+delta:start;
++          const size_t limit=start>=end?chunk:(use_aux?chunk-delta:period-delta);
++          const DWORD len=static_cast<DWORD>(std::min({left,limit,chunk}));
++          r.ov={};
++          r.ov.hEvent=r.event.value;
++          r.ov.Offset=static_cast<DWORD>(pos);
++          r.ov.OffsetHigh=static_cast<DWORD>(pos>>32);
++          r.source=use_aux?secondary:primary;
++          r.size=len;
++          if(!ReadFile(r.source,dst,len,nullptr,&r.ov) && GetLastError()!=ERROR_IO_PENDING){success=false;break;}
++          ++pending;
++          if(use_aux)second+=len;
++          left-=len; start+=len; dst+=len;
++        }
++        for(unsigned i=0;i<pending;++i){
++          auto& r=req[i];
++          DWORD got=0;
++          if(!GetOverlappedResult(r.source,&r.ov,&got,TRUE) || got!=r.size) success=false;
++        }
++        if(!success)return false;
++      }
++      return true;
++    }
++  };
++  bool read(HANDLE primary,size_t start,void* dst,size_t bytes,bool direct) noexcept {
++    if(bad.load() || start>=end || bytes<(256ull<<10))return false;
++    thread_local Batch batch;
++    size_t second=0;
++    if(!batch.read(primary,direct?aux.value:plain.value,start,dst,bytes,period,end,second)){
++      if(!bad.exchange(true)){stats().failed.fetch_add(1);stats().log();}
++      return false;
++    }
++    auto& s=stats();
++    s.main.fetch_add(bytes-second);
++    const auto prev=s.second.fetch_add(second);
++    if((prev==0 && second) || (prev>>35)!=((prev+second)>>35))s.log();
++    return true;
++  }
++};
++
++#endif
++
+ struct MappedFile::DirectState {
++#ifdef _WIN32
++  std::unique_ptr<DualStripe> stripe;
++#endif
+   std::once_flag open_once;
+   std::atomic<std::size_t> align_bytes{0};
+ #ifdef _WIN32
+@@ -201,6 +360,7 @@
+   data_ = static_cast<const std::byte*>(view);
+   file_handle_ = file;
+   map_handle_ = map;
++  direct->stripe=DualStripe::open(path,file,size_);
+ #else
+   const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+   if (fd < 0) throw std::runtime_error(parse::utf8_from_path(path) + ": cannot open: " + std::strerror(errno));
+@@ -464,6 +624,7 @@
+   (void)offset_bytes;
+   (void)bytes;
+   if (!direct_) return false;
++  if (direct_->stripe) return false;
+   if (size_ < k_cached_probe_min_bytes) return true;
+   std::call_once(direct_->cache_once, [&] {
+     try {
+@@ -568,6 +729,8 @@
+     fallback_copy(0);
+     return;
+   }
++  if (direct_->stripe && aligned_bytes==expected &&
++      direct_->stripe->read(h,aligned_offset_bytes,aligned_dst,aligned_bytes,true))return;
+   bool invalid_param = false;
+   const std::size_t done = read_overlapped(h, path_, "NO_BUFFERING", aligned_offset_bytes, aligned_dst, aligned_bytes,
+                                            expected, align, &invalid_param);
+@@ -642,6 +805,7 @@
+     if (h != INVALID_HANDLE_VALUE) direct_->cached_handle = h;
+   });
+   HANDLE h = direct_->cached_handle ? direct_->cached_handle : file_handle_;
++  if (direct_->stripe && direct_->stripe->read(h,offset_bytes,dst,bytes,false))return;
+   (void)read_overlapped(h, path_, "cached", offset_bytes, dst, bytes, bytes, 0, nullptr);
+ #else
+ #ifdef __linux__

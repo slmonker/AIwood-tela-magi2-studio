@@ -1,0 +1,135 @@
+diff --git a/native/src/models/magi2/windowed.cpp b/native/src/models/magi2/windowed.cpp
+--- a/native/src/models/magi2/windowed.cpp
++++ b/native/src/models/magi2/windowed.cpp
+@@ -5,11 +5,13 @@
+ #include "core/cuda_raii.h"
+ #include "core/log.h"
+ #include "core/pinned_uploader.h"
++#include "core/scope_guard.h"
+ #include "gpu/memory_plan.h"
+ #include "models/magi2/kernels/ops.h"
+ #include "models/magi2/options.h"
+ #include "models/magi2/sampling.h"
+ #include "models/magi2/vram_plan.h"
++#include "models/magi2/window_layers.h"
+ #include "models/magi2/window_preview.h"
+ 
+ #include <algorithm>
+@@ -377,7 +379,17 @@
+     }
+   };
+ 
+-  auto run_dit_step = [&](const PreparedWindow& pw, const window::Span& sp, window::PinSpan pin_v,
++  studio::WindowLayers layer_progress(studio::enabled(), num_windows, eff_steps, seq_steps, cfg.num_layers);
++  const bool report_layers = layer_progress.enabled();
++  if (report_layers) req.dit->set_observer(&layer_progress);
++  ScopeGuard detach_layers([&] {
++    if (report_layers) {
++      req.dit->set_observer(nullptr);
++      req.dit->set_step_context(0, 0);
++    }
++  });
++
++  auto run_dit_step = [&](std::size_t wi, const PreparedWindow& pw, const window::Span& sp, window::PinSpan pin_v,
+                           window::PinSpan pin_a, bool is_uncond, const float* x_vid_src, const float* x_aud_src,
+                           float* v_vid_out, float* v_aud_out, float sigma_v, int step_idx, int step_count,
+                           std::uint64_t skip_layer_mask) {
+@@ -418,6 +430,10 @@
+     fwd.pin_video_end = pin_v.end;
+     fwd.pin_audio_begin = pin_a.begin;
+     fwd.pin_audio_end = pin_a.end;
++    if (report_layers) {
++      layer_progress.begin(wi, step_idx);
++      req.dit->set_step_context(step_idx + 1, step_count);
++    }
+     req.dit->forward(fwd, stream);
+ 
+     tela::magi2::ops::unpatchify_video(d_v_vid_rows, v_vid_out, v_ch, win_t, req.lat_h, req.lat_w, v_ch, stream);
+@@ -596,7 +612,7 @@
+           x_vid_src = d_vid_eval;
+         }
+ 
+-        run_dit_step(pw, sp, pin_v, pin_a, is_uncond, x_vid_src, ev.x_aud, ev.v_vid_out, ev.v_aud_out, ev.sigma_v,
++        run_dit_step(wi, pw, sp, pin_v, pin_a, is_uncond, x_vid_src, ev.x_aud, ev.v_vid_out, ev.v_aud_out, ev.sigma_v,
+                      ev.step, eff_steps, ev.skip_layer_mask);
+ 
+         if (seq_steps < eff_steps && cur_step == seq_steps - 1 && ev.branch == EvalBranch::cond) {
+@@ -767,7 +783,7 @@
+         std::fill_n(raw_t_h.data() + win_n_video + win_a, pw.mperm.total_rows - win_n_video - win_a, 0.0f);
+         stage.upload(d_raw_t, raw_t_h.data(), static_cast<std::size_t>(pw.mperm.total_rows) * sizeof(float), stream);
+ 
+-        run_dit_step(pw, sp, {}, {}, false, d_vid_lat, d_aud_lat, d_v_vid_lat, d_v_aud_lat, sv, step, eff_steps, 0u);
++        run_dit_step(wi, pw, sp, {}, {}, false, d_vid_lat, d_aud_lat, d_v_vid_lat, d_v_aud_lat, sv, step, eff_steps, 0u);
+ 
+         model::steps::velocity_to_x0(d_vid_lat, d_v_vid_lat, has_base_v_mask ? d_clean_vid : nullptr,
+                                      has_base_v_mask ? d_mask_vid : nullptr, win_v_elems, sv, stream);
+diff --git a/native/src/models/magi2/window_layers.h b/native/src/models/magi2/window_layers.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_layers.h
+@@ -0,0 +1,65 @@
++#pragma once
++
++#include "core/log.h"
++#include "models/common/observer.h"
++
++#include <algorithm>
++#include <cstddef>
++#include <exception>
++#include <format>
++
++namespace tela::models::magi2::studio {
++
++// Only forward actual DiT submissions. The sampler's synchronized step
++// events and previews are independent and remain authoritative for completion.
++class WindowLayers final : public model::StepObserver {
++ public:
++  WindowLayers(bool enabled, std::size_t windows, int steps, int seq_steps, int layers)
++      : steps_(steps), layers_(layers) {
++    if (!enabled || windows < 2 || windows > 1024 || steps < 1 || steps > 999 ||
++        layers < 1 || layers > 9999) return;
++    windows_ = static_cast<int>(windows);
++    sequential_ = std::clamp(seq_steps, 0, steps);
++  }
++
++  bool enabled() const noexcept { return windows_ != 0; }
++
++  void begin(std::size_t wi, int step) noexcept {
++    current_ = false;
++    if (wi >= static_cast<std::size_t>(windows_) || step < 0 || step >= steps_) return;
++    const int index = static_cast<int>(wi);
++    // The first phase iterates windows then steps, the second steps then
++    // windows. Both share the same monotonic work index across the boundary.
++    const int unit = step < sequential_ ? index * sequential_ + step : step * windows_ + index;
++    if (unit < unit_) return;
++    if (unit != unit_) last_layer_ = 0;
++    unit_ = unit;
++    win_ = index + 1;
++    step_ = step + 1;
++    current_ = true;
++  }
++
++  void on_block(const model::BlockEvent& ev) override {
++    // CFG branches and higher-order samplers can revisit the same layer
++    // several times within one step. Do not restart its counter each time.
++    if (!current_ || ev.step != step_ || ev.total_steps != steps_ || ev.total_blocks != layers_ ||
++        ev.block <= last_layer_ || ev.block > layers_) return;
++    last_layer_ = ev.block;
++    try {
++      write_stderr_locked(std::format("@TELA_WINDOW {} {} {} {} {} {} {} {}\n",
++                                      step_ <= sequential_ ? "seq" : "mix", win_, windows_, step_,
++                                      sequential_, unit_, ev.block, layers_));
++    } catch (const std::exception&) {
++      // Failure to format a progress message must not interrupt inference.
++      windows_ = 0;
++      current_ = false;
++    }
++  }
++
++ private:
++  int windows_ = 0, steps_, sequential_ = 0, layers_;
++  int unit_ = -1, win_ = 0, step_ = 0, last_layer_ = 0;
++  bool current_ = false;
++};
++
++}  // namespace tela::models::magi2::studio

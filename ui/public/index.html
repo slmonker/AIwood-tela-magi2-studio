@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TELA Studio · MAGI-2 Refiner</title><link rel="stylesheet" href="/magi.css?v=split0101"><link rel="stylesheet" href="/library.css?v=refiner3">
+<link rel="stylesheet" href="/language.css?v=lang0101">
+</head><body>
+<header><div class="bar">
+ <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#ff8556"/><path d="M9 11h22M9 20h13M9 29h22" stroke="#181617" stroke-width="3" stroke-linecap="round"/><circle cx="29" cy="20" r="3" fill="#181617"/></svg>TELA <span>STUDIO</span></div>
+ <nav><a class="on" aria-current="page" href="/">MAGI-2</a></nav>
+ <div id="languages" translate="no">
+  <button type="button" id="languageButton" aria-haspopup="menu" aria-expanded="false" aria-controls="languageMenu" aria-label="语言 / Language">
+   <svg class="globe" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.6"/><ellipse cx="12" cy="12" rx="4.3" ry="9.6"/><path d="M2.5 12h19M4.7 5.9Q12 9 19.3 5.9M4.7 18.1Q12 15 19.3 18.1"/></svg>
+   <span lang="zh-CN">语言</span><span class="langSlash" aria-hidden="true">/</span><span lang="en">Language</span>
+   <svg class="langArrow" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 5 5-5"/></svg>
+  </button>
+  <div id="languageMenu" role="menu" aria-labelledby="languageButton" hidden>
+   <button type="button" role="menuitemradio" tabindex="-1" data-lang="zh-CN" lang="zh-CN" aria-checked="true">简体中文</button>
+   <button type="button" role="menuitemradio" tabindex="-1" data-lang="en" lang="en" aria-checked="false">English</button>
+  </div>
+ </div>
+ <div class="backend"><b id="indicator"></b><span id="health" role="status">连接本机</span><button id="refresh" title="刷新" aria-label="刷新">↻</button><button id="exit">退出</button></div>
+</div></header>
+<main>
+ <div class="notice" id="notice" hidden></div>
+ <div class="layout">
+  <div class="card editor">
+   <div class="row"><h1>视频创作</h1><button id="openPaths" type="button" disabled><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18"/></svg>模型目录</button></div>
+   <p id="pathHint" hidden></p>
+   <div class="tabs" id="mode" role="group" aria-label="生成模式"><button data-val="t2v" class="on" aria-pressed="true">文生视频</button><button id="imageMode" data-val="i2v" aria-pressed="false">图生视频</button><button data-val="r2v" id="refMode" aria-pressed="false" hidden disabled>参考生成</button></div>
+   <p id="dropHint" hidden>拖入图片或视频，自动切换到「参考生成」。</p>
+   <p id="dropFeedback" role="status" hidden></p>
+   <div id="imageBox" hidden><label class="drop"><input id="image" type="file" accept="image/png,image/jpeg,image/webp" hidden><img id="thumb" alt="首帧预览" hidden><span id="imageLabel">＋ 选择首帧图片</span></label>
+    <div class="row tight"><p id="frameDropHint" hidden>图片限 25 MiB。首帧副本保存在此浏览器中。</p><button type="button" class="link" id="clearFrame" hidden>移除首帧</button></div>
+   </div>
+   <fieldset id="refBox" aria-label="参考素材" hidden>
+    <div class="row refTitle"><span>参考素材 <small>原生实验模式</small></span><button id="clearRefs" class="link" title="清空素材并移除提示词中的素材标签" hidden>清空素材</button></div>
+    <p>最多 4 张图片和 1 段视频，也可只选视频。选择文件或粘贴路径会直接读取原文件。</p>
+    <p id="refDropHint" hidden><strong>可直接拖入图片或视频</strong>，单张图片限 25 MiB，视频限 512 MiB。拖入的素材副本保存在此浏览器中。</p>
+    <div class="refActions">
+     <button id="pickRefImage">＋ 选择图片 <span id="refImageCount">0/4</span></button>
+     <button id="pickRefVideo">＋ 选择视频 <span id="refVideoCount">0/1</span></button>
+    </div>
+    <div class="refPathRow">
+     <input type="text" id="refPath" autocomplete="off" spellcheck="false" aria-label="参考素材的本机绝对路径" placeholder="或粘贴图片、视频的本机路径">
+     <button id="addRefPath" disabled>添加</button>
+    </div>
+    <ul id="refList" aria-label="已选参考素材" hidden></ul>
+    <p>视觉参考不锁定首帧。视频限 2–30 秒，建议选短片。只读取画面，可勾选「生成音频」生成新声音。</p>
+    <p id="refFeedback" role="status" hidden></p>
+   </fieldset>
+   <fieldset id="audioRefBox" aria-label="参考音频" hidden>
+    <div class="row refTitle">
+     <span>参考音频 <span class="sub">可选</span></span>
+     <button id="pickAudioRef" type="button" class="link" title="WAV、MP3、FLAC、OGG、M4A、AAC 或 OPUS">＋ 选择音频</button>
+    </div>
+    <div class="refPathRow" id="audioRefPathRow">
+     <input type="text" id="audioRefPath" autocomplete="off" spellcheck="false" aria-label="参考音频的本机绝对路径" placeholder="或粘贴音频文件的本机路径">
+     <button id="addAudioRef" type="button" disabled>添加</button>
+    </div>
+    <div class="row" id="audioRefChoice" hidden>
+     <button type="button" id="audioRefTag" title="插入提示词" aria-label="插入 @音频1">@音频1</button>
+     <span translate="no" id="audioRefName" aria-live="polite"></span>
+     <button type="button" id="removeAudioRef" class="link">移除</button>
+    </div>
+    <p>用作声音参考，生成新的音轨。限 1 段，<span id="audioRefLimit">最长 30 秒</span>、50 MiB。<span id="audioRefDropHint" hidden>可直接拖入。</span></p>
+    <p id="audioRefFeedback" role="status" hidden></p>
+   </fieldset>
+   <button type="button" id="cancelRefPick" hidden>取消选择</button>
+   <div class="row promptRow"><label for="prompt">提示词</label><div class="promptActions">
+    <button type="button" class="link" id="example">填入示例</button>
+    <button type="button" id="splitPrompt" aria-controls="prompt" title="每行一段，单行按句末标点分段。"><span aria-hidden="true"></span>一键分段</button>
+   </div></div>
+   <textarea autocomplete="off" spellcheck="false" maxlength="12000" id="prompt" placeholder="描述主体、动作和镜头变化，也可以写出对白与环境声。"></textarea>
+   <div id="splitResult" hidden><span id="splitFeedback" role="status" aria-live="polite"></span><button class="link" type="button" aria-controls="prompt" id="undoSplit" hidden>撤销分段</button></div>
+   <div class="row tight"><span class="sub" id="promptHint">使用自然语言描述画面与声音</span><span class="sub" id="length">0 字</span></div>
+   <div class="row draftRow"><span id="draftState" role="status" aria-live="polite">在此浏览器自动保存</span><button type="button" class="link" id="clearDraft" hidden>清空草稿</button></div>
+   <div class="grid two">
+    <label>主模型<select id="model"><option value="w4">W4A8</option><option value="i8">INT8</option></select></label>
+    <label>画幅<span id="aspectSize" aria-hidden="true">896 × 512</span>
+     <select id="aspect" aria-describedby="aspectSize">
+      <option value="16:9">16:9 横屏</option>
+      <option value="9:16">9:16 竖屏</option>
+      <option value="1:1">1:1 方形</option>
+      <option value="3:4">3:4 竖屏</option>
+      <option value="4:3">4:3 横屏</option>
+      <option value="21:9">21:9 电影宽屏</option>
+     </select>
+    </label>
+   </div>
+   <div id="dualDiskRow" class="row tight" hidden>
+    <label class="refineToggle" id="dualDiskLabel"><input id="dualDisk" type="checkbox" autocomplete="off" aria-describedby="dualDiskHint">双盘并行读取</label>
+    <button id="manageDisk" type="button" aria-haspopup="dialog" aria-controls="transferDialog" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 15 5 5h6m-9 10v4a1 1 0 0 0 1 1h17a1 1 0 0 0 1-1v-4H2Zm4 2.5h2M17 3v8m-4-4 4 4 4-4"/></svg><span id="manageDiskText">管理缓存</span></button>
+    <span id="dualDiskHint" class="sub" role="status"></span>
+   </div>
+   <div id="loraBox" hidden>
+    <div class="row"><label for="lora">加速 LoRA <span class="sub">可选</span></label><button type="button" class="link" id="manageLora">管理文件</button></div>
+    <div class="loraControls">
+     <select id="lora" autocomplete="off" aria-describedby="loraHint"><option value="" selected>关闭</option></select>
+     <div id="loraScale" hidden>
+      <label for="loraStrength">强度</label>
+      <div class="loraStepper">
+       <button type="button" id="loraMinus" aria-label="降低 LoRA 强度">−</button>
+       <input type="number" id="loraStrength" min="0.01" max="2" step="0.01" value="1" inputmode="decimal" autocomplete="off" aria-describedby="loraHint">
+       <button type="button" id="loraPlus" aria-label="提高 LoRA 强度">＋</button>
+      </div>
+     </div>
+    </div>
+    <div class="row loraAdvice"><span class="sub" id="loraHint" role="status"></span><button type="button" class="link" id="applyLoraSteps" hidden>设为 6 步</button></div>
+   </div>
+   <div class="grid three">
+    <label>分辨率<select id="res"><option value="360p">352p</option><option>480p</option><option selected>540p</option><option>720p</option></select></label>
+    <label>时长<select id="seconds" aria-describedby="durationHint"><option value="5" selected>5 秒</option></select></label>
+    <label>帧率<select id="fps"><option value="12.5">12.5 fps</option><option value="25">25 fps</option></select></label>
+   </div>
+   <p class="sub" id="durationHint" role="status" hidden></p>
+   <section id="fitqOptions" aria-label="FITQ 文生视频" hidden>
+    <div class="engineLine">
+     <label for="fitqSampler">FITQ 采样器</label>
+     <select id="fitqSampler" autocomplete="off"><option value="euler">Euler</option><option value="unipc">UniPC</option></select>
+    </div>
+    <p class="sub" id="fitqHint"></p>
+   </section>
+   <p class="sub" id="modelHint" role="status" hidden></p>
+   <p class="warn" id="engineIssue" role="status" hidden></p>
+   <section id="upstreamOptions" aria-label="分窗与采样设置" hidden>
+    <div class="grid two">
+     <label>长视频分窗<select id="windowMode" autocomplete="off" aria-describedby="windowHint">
+      <option value="off" selected>单窗</option><option value="auto">自动分窗</option><option value="manual">手动分窗</option>
+     </select></label>
+     <label>采样器<select id="sampler" autocomplete="off" aria-describedby="windowHint">
+      <option value="euler" selected>Euler</option><option value="unipc">UniPC</option><option value="res_2s">RES 2S</option><option value="dpmpp_2m">DPM++ 2M</option>
+     </select></label>
+    </div>
+    <div class="grid two" id="manualWindow" hidden>
+     <label>每窗帧数<input id="windowFrames" type="number" min="33" step="4" value="49" autocomplete="off" aria-describedby="windowHint engineIssue"></label>
+     <label>重叠帧数<input id="windowOverlap" type="number" min="0" step="4" value="0" autocomplete="off" aria-describedby="windowHint engineIssue"></label>
+    </div>
+    <p class="sub" id="windowHint"></p>
+    <div id="singleOptions">
+     <div class="grid two">
+      <label>采样步缓存<select id="stepCache" autocomplete="off" aria-describedby="cacheHint">
+       <option value="off" selected>关闭</option><option value="reuse">Reuse</option><option value="tea">Tea</option><option value="taylor">Taylor</option><option value="reuse+tea">Reuse + Tea</option><option value="reuse+taylor">Reuse + Taylor</option>
+      </select></label>
+      <label id="resumeToggle"><input type="checkbox" id="resumeEnabled" autocomplete="off" aria-controls="resumeFields" aria-describedby="cacheHint">保存采样断点</label>
+     </div>
+     <p class="sub" id="cacheHint" hidden></p>
+     <div id="resumeFields" hidden>
+      <label for="resumeId">断点续跑</label>
+      <select id="resumeId" autocomplete="off" aria-describedby="resumeHint"></select>
+      <p class="sub" id="resumeHint"></p>
+      <div class="row" id="resumeActions" hidden>
+       <button type="button" class="link" id="restoreResume" hidden>套用断点参数</button>
+       <button type="button" class="link" id="discardResume">删除这条断点</button>
+      </div>
+     </div>
+    </div>
+   </section>
+   <p class="sub" id="smallCard" role="status" hidden>显存较小时，建议先试 352p、1 秒、12.5 fps。<button type="button" class="link" id="trySmall">套用短片设置</button></p>
+   <section id="refineBox" hidden>
+    <div class="row">
+     <label class="refineToggle"><input type="checkbox" id="refiner" autocomplete="off" aria-controls="refineOptions">启用 Refiner</label>
+     <span class="sub" id="refineSummary">约 2 倍 · 25 fps</span>
+    </div>
+    <div class="row refineFolderRow"><span class="sub" id="refinerState">检查精修模型…</span><button id="quickRefinerFolder" class="link" type="button" disabled>选择精修目录</button></div>
+    <p class="sub" id="refineGuide" hidden>先生成 12.5 fps 原片，自动送入第二步。确认画面后，再点「开始精修」。</p>
+   </section>
+   <div class="row toggles">
+    <label><input id="audio" type="checkbox" checked>生成音频</label>
+    <label id="sparkToggle"><input id="spark" type="checkbox" checked>Spark 加速</label>
+    <label id="previewOption" hidden><input id="animatedPreview" type="checkbox" autocomplete="off" aria-controls="previewSettings" disabled>动态预览</label>
+   </div>
+   <div id="previewSettings" hidden>
+    <label>起始步<select id="previewStep" autocomplete="off" aria-describedby="previewHint" disabled></select></label>
+    <span id="previewHint" class="sub">每隔 2 步更新，最后一步也会预览。</span>
+   </div>
+   <p id="sparkUpgrade" hidden>当前服务使用原版顺序。等任务结束后，退出并重新启动工作台即可启用相似度重排和 30% 档位。</p>
+   <details id="samplingPanel"><summary>采样与内存设置<span id="reserveSummary" hidden></span></summary>
+   <div class="row tight"><button class="link" id="compare">套用上次 ComfyUI 规格</button><span class="sub">480p · 10 秒 · 25 fps · 16 步</span></div>
+   <p id="compareNote" hidden>已套用 W4A8、848 × 480、Spark 40% 和 32 GiB 内存预算。提示词、种子和参考素材未导入。</p>
+   <div class="grid two">
+    <label>采样步数<input id="steps" type="number" min="1" max="64" value="16"></label>
+    <label>随机种子<button class="link random" id="random">随机</button><input id="seed" type="number" min="0" max="4294967295" value="42"></label>
+    <div>
+     <label>显存预算<select id="vram" aria-describedby="budgetPreview"><option value="auto" selected>自动 (Auto)</option><option value="1">1 GiB</option><option value="2">2 GiB</option><option value="4">4 GiB</option><option value="6">6 GiB</option><option value="8">8 GiB</option><option value="12">12 GiB</option><option value="16">16 GiB</option><option value="20">20 GiB</option><option value="custom">自定义</option></select></label>
+     <input id="customVram" type="number" min="1" step="1" inputmode="numeric" placeholder="正整数 GiB" aria-label="自定义显存预算（GiB）" aria-describedby="budgetHint" hidden>
+    </div>
+    <div>
+     <label>内存预算<select id="ram" aria-describedby="budgetPreview"><option value="auto" selected>自动 (Auto)</option><option value="1">1 GiB</option><option value="2">2 GiB</option><option value="4">4 GiB</option><option value="6">6 GiB</option><option value="8">8 GiB</option><option value="12">12 GiB</option><option value="16">16 GiB</option><option value="32">32 GiB</option><option value="48">48 GiB</option><option value="64">64 GiB</option><option value="custom">自定义</option></select></label>
+     <input id="customRam" type="number" min="1" step="1" inputmode="numeric" placeholder="正整数 GiB" aria-label="自定义内存预算（GiB）" aria-describedby="budgetHint" hidden>
+    </div>
+    <label id="sparkModeField">Spark 模式<select id="sparkMode" autocomplete="off" aria-describedby="sparkHint" disabled><option value="auto" selected>自动</option><option value="grouped">相似度重排</option><option value="classic">原版顺序</option></select></label>
+    <label id="sparkTopkField">Spark 保留比例<select id="topk" aria-describedby="sparkHint"><option value="0.25" selected>25%</option><option id="spark30" value="0.3" disabled>30%</option><option value="0.4">40%</option><option value="0.5">50%</option><option value="1">100%</option></select></label>
+   </div>
+   <p id="sparkHint" aria-live="polite" hidden></p>
+   <div id="reserveMeter" hidden>
+    <div class="row"><span id="reserveFree"></span><span id="reserveTarget"></span></div>
+    <div class="reserveTrack" aria-hidden="true"><span id="reserveFill"></span></div>
+   </div>
+   <p id="budgetPreview" aria-live="polite">正在读取可用显存和内存…</p>
+   <p id="budgetHint">自动预算会在启动前重算。采样前会按计算所需空间调整权重缓存。</p></details>
+   <p id="budgetWarning" class="warn" role="status" hidden></p>
+   <div class="buttons"><button id="check" disabled>模型预检</button><button id="render" class="primary" disabled>生成视频</button><button id="cancel" hidden>停止本次操作</button></div>
+   <p id="tip">预检只读取文件结构和参数，不运行推理。</p>
+  </div>
+  <div class="desk">
+   <div class="card monitor">
+    <div class="row previewTitle"><h2>视频预览</h2><button type="button" id="backPreview" class="link" hidden>返回动态预览</button><span id="size" class="mono">896 × 512</span></div>
+    <div class="screen">
+     <div id="empty"><svg class="movie" viewBox="0 0 72 56" aria-hidden="true"><rect x="4" y="5" width="64" height="46" rx="8"/><path d="M30 18l16 10-16 10zM14 5v46M58 5v46M4 17h10M4 28h10M4 39h10M58 17h10M58 28h10M58 39h10"/></svg><div id="caption">生成的视频会显示在这里</div></div>
+     <video id="player" controls playsinline hidden></video>
+     <canvas id="previewCanvas" width="0" height="0" aria-label="采样中的动态预览" hidden></canvas>
+     <span id="previewBadge" role="status" hidden></span>
+    </div>
+    <div id="windowPreviewBar" role="group" aria-label="分窗预览范围" hidden>
+     <button id="previewTimeline" type="button" aria-pressed="true" aria-controls="previewCanvas">拼接预览</button>
+     <button id="previewCurrent" type="button" aria-pressed="false" aria-controls="previewCanvas">当前窗口</button>
+    </div>
+   <div class="row footer"><span id="stage" aria-live="polite">尚未提交任务</span><span id="percent" hidden></span><a id="save" download hidden>保存视频</a><span id="elapsed" class="mono"></span></div>
+   <div id="refineCompare" hidden><span class="sub">本次结果</span><button id="showBase" type="button">原片 · 12.5 fps</button><button id="showHD" type="button">精修版 · 25 fps</button></div>
+   <div id="taskProgress" hidden>
+    <div id="taskTrack" role="progressbar" aria-label="生成进度" aria-valuemin="0" aria-valuemax="100">
+     <span id="taskFill"></span><span id="taskLayer"></span>
+    </div>
+    <div class="row progressInfo"><span id="stepDetail"></span><span id="eta"></span></div>
+    <p id="retryHint" role="status" hidden></p>
+    <p id="sparkReadout" hidden></p>
+   </div>
+   <p id="progressUpgrade" hidden>当前服务未启用逐步进度。等任务结束后，退出并重新启动工作台即可启用。</p>
+   <section id="rtxBox" aria-label="NVIDIA RTX 二倍补帧" hidden>
+    <div class="row rtxTitle">
+     <strong>NVIDIA RTX · 2× 补帧</strong>
+     <span id="rtxRate" class="mono"></span>
+    </div>
+    <p><span class="ok">自动切镜检测始终开启</span>。限 RTX 40 / 50 系。切镜时保持上一帧。补帧版单独保存，时长和音轨不变。</p>
+    <div class="rtxActions">
+     <button type="button" id="rtxStart" disabled>为当前视频补帧</button>
+     <div id="rtxCompare" role="group" aria-label="切换补帧前后画面" hidden>
+      <button type="button" id="rtxBefore">补帧前</button><button type="button" id="rtxAfter">补帧版</button>
+     </div>
+     <label><input type="checkbox" id="rtxAuto" disabled><span id="rtxAutoLabel">生成后自动补帧</span></label>
+     <label id="rtxRefinerOption" hidden><input type="checkbox" id="rtxRefiner" disabled>精修后自动补帧</label>
+    </div>
+    <p id="rtxNote" role="status" hidden></p>
+   </section>
+   <section id="outputFolder" aria-label="视频输出目录" hidden>
+    <div class="row">
+     <button type="button" id="openOutput"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18"/></svg>打开输出文件夹</button>
+     <button type="button" id="changeOutput" class="link" aria-controls="outputEditor" aria-expanded="false">更改目录</button>
+    </div>
+    <div class="outputLocation"><span id="outputTag"></span><span translate="no" id="outputPath" dir="ltr"></span></div>
+    <div id="outputEditor" hidden>
+     <label for="outputInput">新输出目录</label>
+     <div class="outputInputRow">
+      <input id="outputInput" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴完整路径，如 D:\视频作品" aria-describedby="outputHelp">
+      <button type="button" id="pickOutput">选择目录</button>
+     </div>
+     <p id="outputHelp">保存时会创建缺少的文件夹。新作品将写入此目录，已有视频保留在原处。</p>
+     <div class="outputActions">
+      <button type="button" id="resetOutput" class="link">恢复默认</button>
+      <button type="button" id="cancelOutput">取消</button>
+      <button type="button" id="saveOutput">确认保存</button>
+     </div>
+    </div>
+    <p id="outputMessage" role="status" hidden></p>
+   </section>
+   <details id="details"><summary>运行日志</summary><p id="budgetLine" hidden></p><p id="weightCache" hidden></p><p id="sparkTiming" hidden></p><pre id="log">空闲</pre></details>
+   </div>
+   <section class="card" id="refineOptions" aria-label="第二步 Refiner 精修" hidden>
+    <div class="row"><h2>第二步 · Refiner 精修</h2><button id="refinerFolder" type="button" disabled>选择精修目录</button></div>
+    <div class="refineSource">
+     <video id="sourceStill" muted playsinline preload="metadata" aria-label="原片预览" hidden></video>
+     <div><label>第一步原片<select id="refinerSource" aria-describedby="sourceInfo"></select></label>
+       <div class="row"><span class="sub" id="sourceInfo"></span><button type="button" id="viewSource" class="link" hidden>预览原片</button></div>
+     </div>
+    </div>
+    <div class="grid two">
+     <label>精修模型<select id="refinerModel"></select></label>
+     <label>专用 LoRA<select id="refinerAdapter" disabled><option value="">一步蒸馏 · 未连接</option></select></label>
+     <label>输出倍率<select id="refinerScale"><option value="trained">训练尺寸 · 约 2.1 倍</option><option value="2x">精确 2 倍</option></select></label>
+     <label>重绘强度<input type="number" id="refinerNoise" min="1" max="600" step="1" value="220" aria-describedby="refineHint"></label>
+    </div>
+    <p class="sub" id="refineBudgetHint" hidden></p>
+    <p id="refineHint" class="sub" role="status"></p>
+    <p class="sub">强度默认 220，调低可减少面部变化。保留原片和音轨，每次精修单独保存。</p>
+    <div class="buttons"><button id="checkRefine" type="button" disabled>精修预检</button><button class="primary" id="startRefine" type="button" disabled>开始精修</button><button id="stopRefine" type="button" hidden>停止精修</button></div>
+    <div class="row"><span id="refineStatus" class="sub" aria-live="polite"></span><button type="button" id="discardSource" class="link" hidden>清除这条缓存</button></div>
+   </section>
+   <div class="card status">
+    <div class="row"><h2 id="gpu">正在识别显卡</h2><span class="mono" id="util"></span></div>
+    <p id="gpuDetails" class="sub" hidden></p>
+    <div class="row tight"><span>显存占用</span><span id="memory" class="mono">—</span></div>
+    <div class="track"><i id="meter"></i></div>
+    <div class="row tight"><span>可用系统内存</span><span class="mono" id="free">—</span></div>
+    <div class="line"></div>
+    <div class="row"><h2>本地模型</h2><span class="sub">只读引用</span></div>
+    <div id="encoderSummary" class="row tight" hidden><span>Text Encoder</span><span class="mono" id="encoderName"></span></div>
+    <div class="row tight"><span id="weight">主模型</span><span id="shards" class="mono">—</span></div>
+    <div id="links"></div>
+    <details id="pathsPanel"><summary>查看文件路径</summary><p class="path" id="paths"></p></details>
+   </div>
+   <div class="card" id="historyBox" hidden><div class="row"><h2>本地作品</h2><button class="link" id="latest">刷新列表</button></div><div id="history"></div><button type="button" class="link" id="moreHistory" hidden></button></div>
+  </div>
+ </div>
+ <footer>TELA Studio · MAGI-2 Refiner <span>RTX 30 / 40 / 50 系列 &nbsp; · &nbsp; 不自动下载模型</span></footer>
+</main>
+<dialog id="modelDialog" aria-labelledby="pathsTitle">
+ <div class="libraryTop">
+  <div class="row"><h2 id="pathsTitle">连接本地模型</h2><button id="pathsClose" aria-label="关闭">×</button></div>
+  <p id="pathsIntro">选择电脑上已有的文件夹。只读引用原文件，不上传、不复制、不下载。</p>
+ </div>
+ <div class="libraryBody">
+  <div id="folderFields"></div>
+  <div class="row librarySection" id="scanHeading"><h3>识别结果</h3><button id="scanPaths" class="link">重新识别</button></div>
+  <div id="mainChoices"></div>
+  <details id="loraPanel" hidden><summary>加速 LoRA（可选）<span id="loraCount"></span></summary>
+   <p>选择存放 MAGI-2 加速 LoRA 的文件夹，或直接选文件。保存后可在创作面板切换，默认关闭。</p>
+   <div id="loraFolder"></div><div id="loraChoices"></div>
+  </details>
+  <details id="refinerPanel" hidden>
+   <summary>Refiner 精修模型（可选）<span id="refinerCount"></span></summary>
+   <div id="refinerFields"></div>
+   <div class="row" id="refinerHeading"><h3>精修文件</h3><div class="row" id="refinerActions"><button class="link" type="button" id="resetRefiner">恢复自动识别</button></div></div>
+   <div id="refinerResults" aria-live="polite"></div>
+  </details>
+  <details id="auxPanel"><summary>Tokenizer、VAE 和音频组件 <span id="auxCount"></span></summary><div id="auxChoices"></div></details>
+  <details id="runtimePanel"><summary>运行环境 <span id="runtimeCount"></span></summary>
+   <p>优先查找本机已安装的环境。如有缺失，可选择可信的程序目录。请勿选择模型目录。</p><div id="runtimeFields"></div>
+  </details>
+  <div id="pathNotes" class="warn"></div>
+ </div>
+ <div class="libraryFoot">
+  <span role="status" id="pathMessage"></span>
+  <div class="row"><button id="pathsCancel">取消</button><button id="savePaths">保存到本机</button></div>
+ </div>
+</dialog>
+<dialog id="transferDialog" aria-labelledby="transferTitle">
+ <div class="libraryTop">
+  <div class="row"><h2 id="transferTitle">管理缓存与模型传输</h2><button type="button" id="transferClose" aria-label="关闭">×</button></div>
+  <p id="transferIntro">分批写入并校验，原盘文件保留。</p>
+ </div>
+ <div class="libraryBody">
+  <div id="transferOptions" hidden>
+   <div class="row transferHead"><span id="transferSource"></span><button type="button" class="link" id="transferScan">重新检测</button></div>
+   <div class="transferPath" id="transferSourcePath"></div>
+   <div class="tabs" role="group" aria-label="传输方式">
+    <button type="button" id="transferStripe" aria-pressed="true">双盘加速</button>
+    <button type="button" id="transferFull" aria-pressed="false">完整复制</button>
+   </div>
+   <p id="transferModeHint"></p>
+   <div id="transferFields" class="grid">
+    <label>目标盘<select id="transferDrive" autocomplete="off" aria-describedby="transferHint"></select></label>
+    <label id="transferCycleLabel">缓存比例<select id="transferCycle" autocomplete="off" aria-describedby="transferHint"></select></label>
+   </div>
+   <div id="transferPlan" hidden>
+    <div id="transferSpace">
+     <div><span>当前可用</span><strong id="transferFree"></strong></div>
+     <div><span>本次需写入</span><strong id="transferNeed"></strong></div>
+     <div><span>完成后剩余</span><strong id="transferLeft"></strong></div>
+    </div>
+    <p id="transferReuse"></p>
+    <div class="transferPath" id="transferFolder"></div>
+   </div>
+  </div>
+  <div id="transferProgress" hidden>
+   <div class="row transferHead"><strong id="transferPhase" role="status"></strong><span id="transferPercent" class="mono"></span></div>
+   <progress id="transferMeter" aria-label="分批写入和校验进度" max="100"></progress>
+   <p id="transferDetail"></p>
+   <div class="transferPath" id="transferLocation"></div>
+   <p id="transferResult"></p>
+  </div>
+  <p id="transferHint" role="status"></p>
+ </div>
+ <div class="libraryFoot">
+  <button type="button" id="transferBack">关闭</button>
+  <button type="button" id="transferCancel" hidden>取消传输</button>
+  <button type="button" id="transferRetry" hidden>重新检测</button>
+  <button type="button" id="transferStart" disabled>开始建立缓存</button>
+ </div>
+</dialog>
+<div id="dropOverlay" hidden><span id="dropLabel"></span></div>
+<script src="/language.js?v=lang0101"></script>
+<script src="/en-service.js?v=preview0101"></script><script src="/en-magi.js?v=split0101"></script><script src="/en-page.js?v=split0101"></script>
+<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=draft0101"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=aspects0101"></script><script src="/magi.js?v=split0101"></script></body></html>
+

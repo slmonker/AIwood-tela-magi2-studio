@@ -1,0 +1,936 @@
+--- a/native/src/kernels/linear/asym_w4a8.cu
++++ b/native/src/kernels/linear/asym_w4a8.cu
+@@ -25,7 +25,7 @@
+ asym_w4a8_gemm_kernel(const __nv_bfloat16* __restrict__ x, const std::uint8_t* __restrict__ codes,
+                       const float* __restrict__ codebook, const float* __restrict__ s_channel,
+                       const std::uint8_t* __restrict__ s_rel, __nv_bfloat16* __restrict__ y, int m, int n, int k,
+-                      int group_size) {
++                      int group_size, packed::Codec codec, const std::uint8_t* signs) {
+   static_assert(kTm == 16 || kTm == 64);
+   constexpr int k_warps_m = (kTm == 16) ? 1 : 2;
+   constexpr int k_warps_n = k_warps / k_warps_m;
+@@ -37,7 +37,7 @@
+   __shared__ float sh_cb[k_codebook_size];
+ 
+   const int tid = static_cast<int>(threadIdx.x);
+-  if (tid < k_codebook_size) sh_cb[tid] = codebook[tid];
++  if (codec == packed::Codec::w4a8 && tid < k_codebook_size) sh_cb[tid] = codebook[tid];
+   __syncthreads();
+ 
+   const int warp = tid >> 5;
+@@ -49,7 +49,7 @@
+   if (m0 >= m || n0 >= n) return;
+ 
+   const int k_steps = k / k_bk;
+-  const int half_k = k >> 1;
++  const int half_k = packed::row_bytes(codec, k);
+   const int s_rel_cols = k / group_size;
+ 
+   const int a_chunks = kTm * 4;
+@@ -58,7 +58,7 @@
+   const int gn_load = n0 + b_row;
+   const bool b_valid = gn_load < n;
+   const std::uint8_t* w_row_ptr = b_valid ? (codes + static_cast<std::size_t>(gn_load) * half_k) : nullptr;
+-  const std::uint8_t* s_row_ptr = b_valid ? (s_rel + static_cast<std::size_t>(gn_load) * s_rel_cols) : nullptr;
++  const std::uint8_t* s_row_ptr = b_valid && codec != packed::Codec::int4c ? (s_rel + static_cast<std::size_t>(gn_load) * s_rel_cols) : nullptr;
+ 
+   auto load_stage = [&](int stage, int ks) {
+     const int k0 = ks * k_bk;
+@@ -78,9 +78,9 @@
+     uint4 q1 = make_uint4(0u, 0u, 0u, 0u);
+     if (b_valid) {
+       const int kb = k0 + (b_half << 4);
+-      const float sr = decode_e4m3fn_f32(s_row_ptr[kb / group_size]);
+-      const uint2 raw = *reinterpret_cast<const uint2*>(w_row_ptr + (kb >> 1));
+-      unpack_group16_pack<false>(raw, sh_cb, sr, q0, q1);
++      const float sr = codec == packed::Codec::int4c ? 1.0f : decode_e4m3fn_f32(s_row_ptr[kb / group_size]);
++      const auto* mask = signs ? signs + static_cast<std::size_t>(gn_load)*half_k : nullptr;
++      packed_group16<false>(codec,w_row_ptr,mask,kb,k,codebook,sh_cb,sr,q0,q1);
+     }
+     sB[stage][swizzle64_chunk(b_row, b_half * 2 + 0)] = q0;
+     sB[stage][swizzle64_chunk(b_row, b_half * 2 + 1)] = q1;
+@@ -173,6 +173,7 @@
+   TELA_CHECK(w.convrot_groupsize == 0 ||
+                  (w.convrot_groupsize == convrot::k_group_size && (w.cols % convrot::k_group_size) == 0),
+              std::string(tag) + ": convrot_groupsize must be 0 or 256 (dividing cols)");
++  TELA_CHECK(w.codec != packed::Codec::e8p2 || w.signs, "E8P signs missing");
+   TELA_CHECK(w.codes != nullptr && w.codebook != nullptr && w.s_channel != nullptr && w.s_rel != nullptr,
+              std::string(tag) + ": null weight pointer");
+   TELA_CHECK((reinterpret_cast<std::uintptr_t>(w.codes) & 7u) == 0u,
+@@ -214,11 +215,11 @@
+   if (m <= 16) {
+     const dim3 grid(static_cast<unsigned>(grid_x), static_cast<unsigned>(tela::div_up(m, 16)));
+     asym_w4a8_gemm_kernel<16><<<grid, k_threads, 0, stream>>>(x_in, w.codes, w.codebook, w.s_channel, w.s_rel, y, m,
+-                                                              w.rows, w.cols, w.group_size);
++                                                              w.rows, w.cols, w.group_size, w.codec, w.signs);
+   } else {
+     const dim3 grid(static_cast<unsigned>(grid_x), static_cast<unsigned>(tela::div_up(m, 64)));
+     asym_w4a8_gemm_kernel<64><<<grid, k_threads, 0, stream>>>(x_in, w.codes, w.codebook, w.s_channel, w.s_rel, y, m,
+-                                                              w.rows, w.cols, w.group_size);
++                                                              w.rows, w.cols, w.group_size, w.codec, w.signs);
+   }
+   CUDA_CHECK(cudaGetLastError());
+ }
+--- a/native/src/kernels/linear/asym_w4a8.h
++++ b/native/src/kernels/linear/asym_w4a8.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "kernels/linear/magi_packed.h"
+ 
+ #include <cuda_bf16.h>
+ #include <cuda_runtime.h>
+@@ -54,6 +55,8 @@
+   int cols = 0;
+   int group_size = k_default_group_size;
+   int convrot_groupsize = 256;
++  packed::Codec codec = packed::Codec::w4a8;
++  const std::uint8_t* signs = nullptr;
+ };
+ static_assert(std::is_trivially_copyable_v<Weight>);
+ 
+--- a/native/src/kernels/linear/asym_w4a8_device.cuh
++++ b/native/src/kernels/linear/asym_w4a8_device.cuh
+@@ -63,6 +63,26 @@
+   }
+ }
+ 
++template <bool kOutF16>
++__device__ __forceinline__ void packed_group16(packed::Codec codec, const std::uint8_t* row,
++    const std::uint8_t* signs, int col, int cols, const float* table, const float* w4_table, float rel,
++    uint4& q0, uint4& q1) {
++  if (codec == packed::Codec::w4a8) {
++    unpack_group16_pack<kOutF16>(*reinterpret_cast<const uint2*>(row+(col>>1)), w4_table, rel, q0, q1);
++    return;
++  }
++  float v[16];
++  packed::decode16(codec, row, signs, col, cols, table, rel, v);
++  float lo[8], hi[8];
++#pragma unroll
++  for (int i=0;i<8;++i) { lo[i]=v[i]; hi[i]=v[i+8]; }
++  if constexpr (kOutF16) {
++    q0=pack_f16x8_sat(lo); q1=pack_f16x8_sat(hi);
++  } else {
++    q0=kernels::pack_bf16x8(lo); q1=kernels::pack_bf16x8(hi);
++  }
++}
++
+ // 0-bank-conflict XOR swizzle for 64-byte (32-BF16) rows: 4 chunks of 16 bytes/row.
+ __device__ __forceinline__ std::uint32_t swizzle64_chunk(int r, int c) {
+   return static_cast<std::uint32_t>((r << 2) | (c ^ ((r >> 1) & 3)));
+--- /dev/null
++++ b/native/src/kernels/linear/magi_packed.h
+@@ -0,0 +1,65 @@
++#pragma once
++#include <cstdint>
++#include <cmath>
++
++namespace tela::packed {
++enum class Codec : std::uint8_t { w4a8, int4c, qtip2, e8p2, qtip15, w3a8 };
++#if defined(__CUDACC__)
++#define TELA_MAGI_FN __host__ __device__ __forceinline__
++#else
++#define TELA_MAGI_FN inline
++#endif
++TELA_MAGI_FN int row_bytes(Codec codec, int cols) {
++  if(codec==Codec::qtip15)return (cols/16)*3;
++  if(codec==Codec::w3a8)return (cols/8)*3;
++  return cols / (codec == Codec::e8p2 ? 8 : codec == Codec::qtip2 ? 4 : 2);
++}
++// Rows stay packed from the source file up to the matrix multiply. A QTIP
++// state crosses byte and scale-group boundaries, but never a row boundary.
++TELA_MAGI_FN void decode16(Codec codec, const std::uint8_t* row, const std::uint8_t* signs,
++                          int k, int cols, const float* table, float rel, float (&values)[16]) {
++  if (codec == Codec::int4c) {
++    for (int i=0;i<8;++i) {
++      const int x=row[k/2+i];
++      values[2*i]=static_cast<float>(((x&15)^8)-8);
++      values[2*i+1]=static_cast<float>(((x>>4)^8)-8);
++    }
++  } else if (codec == Codec::w3a8) {
++    for (int i=0;i<16;++i) {
++      const int c=k+i;
++      const int low=(row[c/4]>>(2*(c%4)))&3;
++      const int bit=(row[cols/4+c/8]>>(c%8))&1;
++      const float n=nearbyintf(table[low+(bit<<2)]*rel);
++      values[i]=n > 127.f ? 127.f : n < -127.f ? -127.f : n;
++    }
++  } else if (codec == Codec::qtip15) {
++    const int p=(k/16)*3;
++    const unsigned int buf=((p ? (row[p-1]&127u) : 0u)<<24) |
++                           (unsigned(row[p])<<16) | (unsigned(row[p+1])<<8) | unsigned(row[p+2]);
++    for (int i=0;i<8;++i) {
++      const unsigned int index=(buf>>(21-3*i))&1023u;
++      values[2*i]=table[2*index]*rel;
++      values[2*i+1]=table[2*index+1]*rel;
++    }
++  } else if (codec == Codec::qtip2) {
++    int prev=k ? row[k/4-1] : 0;
++    for (int i=0;i<4;++i) {
++      const int next=row[k/4+i];
++      const int first=((prev&3)<<8) | (prev&0xf0) | (next&15);
++      const int second=((prev&0x30)<<4) | ((next&15)<<4) | (next>>4);
++      for (int t=0;t<2;++t) {
++        values[4*i+t]=table[2*first+t]*rel;
++        values[4*i+t+2]=table[2*second+t]*rel;
++      }
++      prev=next;
++    }
++  } else {
++    for (int i=0;i<2;++i) {
++      const int index=row[k/8+i], mask=signs[k/8+i];
++      for (int t=0;t<8;++t)
++        values[i*8+t]=table[8*index+t]*((mask&(1<<t)) ? -rel : rel);
++    }
++  }
++}
++#undef TELA_MAGI_FN
++}  // namespace tela::packed
+--- a/native/src/kernels/moe/moe.h
++++ b/native/src/kernels/moe/moe.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "kernels/linear/magi_packed.h"
+ 
+ #include "core/check.h"
+ #include "core/math.h"
+@@ -147,6 +148,10 @@
+   int group_size = 16;
+   int convrot_groupsize = 256;
+   bool codebook_per_expert = false;
++  packed::Codec up_codec = packed::Codec::w4a8;
++  packed::Codec down_codec = packed::Codec::w4a8;
++  const std::uint8_t* up_signs = nullptr;
++  const std::uint8_t* down_signs = nullptr;
+   seppia::weights::GateUpLayout gate_up = seppia::weights::GateUpLayout::split;
+ };
+ static_assert(std::is_trivially_copyable_v<AsymW4A8Expert>);
+--- a/native/src/kernels/moe/w4a8_convrot.cu
++++ b/native/src/kernels/moe/w4a8_convrot.cu
+@@ -59,14 +59,14 @@
+   const int n0 = (blk % ntiles_n) * k_tn_up_out;
+ 
+   const float* cb_ptr = exp.w13_codebook + (exp.codebook_per_expert ? static_cast<std::size_t>(tile.expert) * 16u : 0u);
+-  if (tid < 16) sh_cb[tid] = cb_ptr[tid];
++  if (exp.up_codec == packed::Codec::w4a8 && tid < 16) sh_cb[tid] = cb_ptr[tid];
+   __syncthreads();
+ 
+-  const int half_k = hidden >> 1;
++  const int half_k = packed::row_bytes(exp.up_codec, hidden);
+   const int s_rel_cols = hidden / exp.group_size;
+   const std::size_t exp_rows = static_cast<std::size_t>(2 * inter);
+   const std::uint8_t* w_exp = exp.w13_codes + static_cast<std::size_t>(tile.expert) * exp_rows * half_k;
+-  const std::uint8_t* s_exp = exp.w13_s_rel + static_cast<std::size_t>(tile.expert) * exp_rows * s_rel_cols;
++  const std::uint8_t* s_exp = exp.up_codec == packed::Codec::int4c ? nullptr : exp.w13_s_rel + static_cast<std::size_t>(tile.expert) * exp_rows * s_rel_cols;
+   const float* sc_exp = exp.w13_s_channel + static_cast<std::size_t>(tile.expert) * exp_rows;
+ 
+   const int b_row = tid >> 1;
+@@ -77,7 +77,7 @@
+   const bool b_valid = g_out < inter;
+   const int w_row = kSplit ? (is_up ? (inter + g_out) : g_out) : (2 * g_out + (is_up ? 1 : 0));
+   const std::uint8_t* w_row_ptr = b_valid ? (w_exp + static_cast<std::size_t>(w_row) * half_k) : nullptr;
+-  const std::uint8_t* s_row_ptr = b_valid ? (s_exp + static_cast<std::size_t>(w_row) * s_rel_cols) : nullptr;
++  const std::uint8_t* s_row_ptr = b_valid && s_exp ? (s_exp + static_cast<std::size_t>(w_row) * s_rel_cols) : nullptr;
+ 
+   const int k_steps = hidden / k_bk;
+   const int a_row = tid >> 2;
+@@ -113,9 +113,10 @@
+       uint4 q1 = make_uint4(0u, 0u, 0u, 0u);
+       if (b_valid) {
+         const int kb = k0 + (b_half << 4);
+-        const float sr = decode_e4m3fn_f32(s_row_ptr[kb / exp.group_size]);
+-        const uint2 raw = *reinterpret_cast<const uint2*>(w_row_ptr + (kb >> 1));
+-        unpack_group16_pack<kInF16>(raw, sh_cb, sr, q0, q1);
++        const auto codec = exp.up_codec;
++        const float sr = codec == packed::Codec::int4c ? 1.0f : decode_e4m3fn_f32(s_row_ptr[kb / exp.group_size]);
++        const auto* mask = exp.up_signs ? exp.up_signs + (w_row_ptr - exp.w13_codes) : nullptr;
++        linear::asym_w4a8::packed_group16<kInF16>(codec,w_row_ptr,mask,kb,hidden,cb_ptr,sh_cb,sr,q0,q1);
+       }
+       sB[stage][swizzle64_chunk(b_row, b_half * 2 + 0)] = q0;
+       sB[stage][swizzle64_chunk(b_row, b_half * 2 + 1)] = q1;
+@@ -216,14 +217,14 @@
+   const int n0 = (blk % ntiles_n) * k_tn_down;
+ 
+   const float* cb_ptr = exp.w2_codebook + (exp.codebook_per_expert ? static_cast<std::size_t>(tile.expert) * 16u : 0u);
+-  if (tid < 16) sh_cb[tid] = cb_ptr[tid];
++  if (exp.down_codec == packed::Codec::w4a8 && tid < 16) sh_cb[tid] = cb_ptr[tid];
+   __syncthreads();
+ 
+-  const int half_k = inter >> 1;
++  const int half_k = packed::row_bytes(exp.down_codec, inter);
+   const int s_rel_cols = inter / exp.group_size;
+   const std::uint8_t* w_exp =
+       exp.w2_codes + static_cast<std::size_t>(tile.expert) * static_cast<std::size_t>(hidden) * half_k;
+-  const std::uint8_t* s_exp =
++  const std::uint8_t* s_exp = exp.down_codec == packed::Codec::int4c ? nullptr :
+       exp.w2_s_rel + static_cast<std::size_t>(tile.expert) * static_cast<std::size_t>(hidden) * s_rel_cols;
+   const float* sc_exp = exp.w2_s_channel + static_cast<std::size_t>(tile.expert) * static_cast<std::size_t>(hidden);
+ 
+@@ -232,7 +233,7 @@
+   const int gn_load = n0 + b_row;
+   const bool b_valid = gn_load < hidden;
+   const std::uint8_t* w_row_ptr = b_valid ? (w_exp + static_cast<std::size_t>(gn_load) * half_k) : nullptr;
+-  const std::uint8_t* s_row_ptr = b_valid ? (s_exp + static_cast<std::size_t>(gn_load) * s_rel_cols) : nullptr;
++  const std::uint8_t* s_row_ptr = b_valid && s_exp ? (s_exp + static_cast<std::size_t>(gn_load) * s_rel_cols) : nullptr;
+ 
+   const int k_steps = inter / k_bk;
+   const int a_row = tid >> 2;
+@@ -258,9 +259,10 @@
+       uint4 q1 = make_uint4(0u, 0u, 0u, 0u);
+       if (b_valid) {
+         const int kb = k0 + (b_half << 4);
+-        const float sr = decode_e4m3fn_f32(s_row_ptr[kb / exp.group_size]);
+-        const uint2 raw = *reinterpret_cast<const uint2*>(w_row_ptr + (kb >> 1));
+-        unpack_group16_pack<kInF16>(raw, sh_cb, sr, q0, q1);
++        const auto codec = exp.down_codec;
++        const float sr = codec == packed::Codec::int4c ? 1.0f : decode_e4m3fn_f32(s_row_ptr[kb / exp.group_size]);
++        const auto* mask = exp.down_signs ? exp.down_signs + (w_row_ptr - exp.w2_codes) : nullptr;
++        linear::asym_w4a8::packed_group16<kInF16>(codec,w_row_ptr,mask,kb,inter,cb_ptr,sh_cb,sr,q0,q1);
+       }
+       sB[stage][swizzle64_chunk(b_row, b_half * 2 + 0)] = q0;
+       sB[stage][swizzle64_chunk(b_row, b_half * 2 + 1)] = q1;
+@@ -365,6 +367,7 @@
+   TELA_CHECK(work.tiles_n != nullptr && work.tiles != nullptr && work.pair_token != nullptr,
+              "moe::wgemm_up_asym_w4a8: null RouteWork pointer");
+   TELA_CHECK(is_aligned16(x), "moe::wgemm_up_asym_w4a8: x must be 16-byte aligned");
++  TELA_CHECK(expert.up_codec != packed::Codec::e8p2 || expert.up_signs, "E8P signs missing");
+   TELA_CHECK((reinterpret_cast<std::uintptr_t>(expert.w13_codes) & 7u) == 0u,
+              "moe::wgemm_up_asym_w4a8: w13_codes must be 8-byte aligned");
+   const std::size_t x_bytes =
+@@ -425,6 +428,7 @@
+   TELA_CHECK(work.tiles_n != nullptr && work.tiles != nullptr && work.pair_dst != nullptr,
+              "moe::wgemm_down_asym_w4a8: null RouteWork pointer");
+   TELA_CHECK(is_aligned16(act), "moe::wgemm_down_asym_w4a8: act must be 16-byte aligned");
++  TELA_CHECK(expert.down_codec != packed::Codec::e8p2 || expert.down_signs, "E8P signs missing");
+   TELA_CHECK((reinterpret_cast<std::uintptr_t>(expert.w2_codes) & 7u) == 0u,
+              "moe::wgemm_down_asym_w4a8: w2_codes must be 8-byte aligned");
+ 
+--- a/native/src/models/magi2/config.cpp
++++ b/native/src/models/magi2/config.cpp
+@@ -51,7 +51,7 @@
+     return WeightFormat::exl3;
+   }
+ 
+-  const std::string raw_key = st.has(weight_key) ? weight_key : base;
++  const std::string raw_key = st.has(base+".weight_idx") ? base+".weight_idx" : st.has(weight_key) ? weight_key : base;
+   if (!st.has(raw_key)) {
+     throw std::runtime_error("magi2: missing weight tensor " + weight_key);
+   }
+@@ -88,6 +88,42 @@
+       }
+     }
+   };
++
++  const std::string& fmt=spec->format;
++  if (fmt=="convrot_w4a4" || fmt=="w3a8_int8" || fmt=="qtip_tcq_2bit" ||
++      fmt=="qtip_tcq_15bit" || fmt=="quip_e8p_2bit") {
++    const bool c4=fmt=="convrot_w4a4", w3=fmt=="w3a8_int8", e8=fmt=="quip_e8p_2bit", mix=fmt=="qtip_tcq_15bit";
++    auto require=[&](bool cond, const char* what) {
++      if (!cond) throw std::runtime_error("magi2: invalid "+fmt+" "+what+" in "+base);
++    };
++    require(expected_cols>0 && expected_cols%256==0 && spec->convrot_groupsize==256 &&
++            spec->convrot.value_or(true), "ConvRot");
++    require((w.dtype==Dtype::i8 || w.dtype==Dtype::u8) &&
++            (e8 ? raw_key==base+".weight_idx" && !st.has(weight_key) : raw_key==weight_key),"codes");
++    const int packed_cols=c4 ? expected_cols/2 : e8 ? expected_cols/8 : w3 ? (expected_cols/8)*3 :
++                          mix ? (expected_cols/16)*3 : expected_cols/4;
++    expect_dims(w,raw_key,expected_rows,packed_cols);
++    const auto& sc=st.at(base+(c4?".weight_scale":".weight_s_channel"));
++    require(is_float_dtype(sc.dtype),"row scale dtype");
++    const std::size_t rank=is_3d ? 2 : 1;
++    require((sc.shape.size()==rank || (sc.shape.size()==rank+1 && sc.shape.back()==1)) &&
++            (!is_3d || sc.shape[0]==expected_experts) && sc.shape[rank-1]==expected_rows,"row scale");
++    convrot_gs_out=256;
++    if(c4) return WeightFormat::int4c;
++    const int group=w3 ? 16 : 64;
++    require(spec->group_size==group, "group size");
++    const auto& rel=st.at(base+".weight_s_rel");
++    expect_dims(rel,base+".weight_s_rel",expected_rows,expected_cols/group);
++    require(rel.dtype==Dtype::f8_e4m3,"relative scale dtype");
++    const auto& lut=st.at(base+(w3?".weight_codebook":e8?".weight_codebook_e8p":".weight_codebook_qtip"));
++    require(lut.dtype==Dtype::f32 && (w3 ? lut.shape.size()==1 && lut.shape[0]==8 :
++      lut.shape.size()==2 && lut.shape[0]==(e8?256:1024) && lut.shape[1]==(e8?8:2)), "codebook");
++    if(e8) {
++      const auto& signs=st.at(base+".weight_signs");
++      require(signs.shape==w.shape && signs.dtype==Dtype::u8,"signs");
++    }
++    return w3 ? WeightFormat::w3a8 : e8 ? WeightFormat::e8p2 : mix ? WeightFormat::qtip15 : WeightFormat::qtip2;
++  }
+ 
+   if (spec->format == "int8_tensorwise" || spec->format == "int8_rowwise") {
+     if (w.dtype != Dtype::i8) {
+@@ -320,6 +356,12 @@
+          st.has("pre_adapter.video_embedder.weight") && st.has("post_adapter.final_linear_audio.weight");
+ }
+ 
++WeightFormat verify_packed_projection(const Safetensors& st, std::string_view stem, int rows,
++                                     int cols, int experts) {
++  int gs=0;
++  return validate_quant_tensor(st,stem,rows,cols,experts,gs);
++}
++
+ void validate_quant_metadata(const Safetensors& st, const Config& cfg, QuantSummary* quant_out) {
+   validate(cfg);
+ 
+@@ -336,11 +378,11 @@
+     for (int l = cfg.moe_first_layer; l <= cfg.moe_last_layer; ++l) {
+       const std::string w13 = "block.layers." + std::to_string(l) + ".mlp.moe_mlp.W_gate_up";
+       const std::string w2 = "block.layers." + std::to_string(l) + ".mlp.moe_mlp.W_down";
+-      if (st.has(w13) || st.has(w13 + ".weight") || st.has(w13 + ".trellis")) {
++      if (st.has(w13) || st.has(w13 + ".weight") || st.has(w13 + ".trellis") || st.has(w13 + ".weight_idx")) {
+         qsum.moe_w13_format = validate_quant_tensor(
+             st, w13, 2 * cfg.expert_intermediate, cfg.moe_d_head(), cfg.moe_total_experts(), convrot_gs);
+       }
+-      if (st.has(w2) || st.has(w2 + ".weight") || st.has(w2 + ".trellis")) {
++      if (st.has(w2) || st.has(w2 + ".weight") || st.has(w2 + ".trellis") || st.has(w2 + ".weight_idx")) {
+         qsum.moe_w2_format = validate_quant_tensor(
+             st, w2, cfg.moe_d_head(), cfg.expert_intermediate, cfg.moe_total_experts(), convrot_gs);
+       }
+@@ -356,6 +398,8 @@
+       throw std::runtime_error("magi2: failed to parse " + name);
+     }
+     if (spec->format != "int8_tensorwise" && spec->format != "int8_rowwise" && spec->format != "asym_w4a8_int8" &&
++        spec->format != "convrot_w4a4" && spec->format != "w3a8_int8" && spec->format != "qtip_tcq_2bit" &&
++        spec->format != "qtip_tcq_15bit" && spec->format != "quip_e8p_2bit" &&
+         spec->format != "nvfp4" && spec->format != "float8_e4m3fn" && spec->format != "fp8_e4m3") {
+       throw std::runtime_error("magi2: unknown .comfy_quant format '" + spec->format + "' in " + name);
+     }
+@@ -478,7 +522,7 @@
+         if (md.shape.size() == 2 && (md.shape[0] % 6) == 0) cfg.modality_intermediate = static_cast<int>(md.shape[0] / 6);
+       }
+       const std::string w13 = mpfx + "mlp.moe_mlp.W_gate_up";
+-      const std::string w13_key = st.has(w13 + ".weight") ? (w13 + ".weight") : w13;
++      const std::string w13_key = st.has(w13+".weight_idx") ? w13+".weight_idx" : st.has(w13 + ".weight") ? (w13 + ".weight") : w13;
+       if (st.has(w13_key)) {
+         const TensorView& ew = st.at(w13_key);
+         if (ew.shape.size() == 3 && (ew.shape[1] % 2) == 0) cfg.expert_intermediate = static_cast<int>(ew.shape[1] / 2);
+--- a/native/src/models/magi2/config.h
++++ b/native/src/models/magi2/config.h
+@@ -17,6 +17,7 @@
+   nvfp4,
+   fp8_e4m3,
+   exl3,
++  int4c, qtip2, qtip15, e8p2, w3a8,
+ };
+ 
+ struct QuantSummary {
+@@ -90,6 +91,8 @@
+ bool is_magi2_checkpoint(const Safetensors& st) noexcept;
+ void validate(const Config& cfg);
+ void validate_quant_metadata(const Safetensors& st, const Config& cfg, QuantSummary* quant_out = nullptr);
++WeightFormat verify_packed_projection(const Safetensors& st, std::string_view stem, int rows,
++                                     int cols, int experts);
+ void validate_index_shards(const std::filesystem::path& index_json);
+ 
+ }  // namespace tela::models::magi2
+--- a/native/src/models/magi2/dit.cpp
++++ b/native/src/models/magi2/dit.cpp
+@@ -98,8 +98,9 @@
+     TELA_CHECK(row_off >= 0 && rows > 0 && row_off + rows <= w.asym.rows, "magi2 dit: asym_w4a8 row slice out of range");
+     out.asym.rows = rows;
+     if (w.asym.codes != nullptr) {
+-      out.asym.codes = w.asym.codes + static_cast<std::size_t>(row_off) * static_cast<std::size_t>(w.asym.cols / 2);
+-      out.asym.s_rel =
++      out.asym.codes = w.asym.codes + static_cast<std::size_t>(row_off) * static_cast<std::size_t>(packed::row_bytes(w.asym.codec,w.asym.cols));
++      if (w.asym.signs) out.asym.signs=w.asym.signs+static_cast<std::size_t>(row_off)*(w.asym.cols/8);
++      if (w.asym.codec != packed::Codec::int4c) out.asym.s_rel =
+           w.asym.s_rel + static_cast<std::size_t>(row_off) * static_cast<std::size_t>(w.asym.cols / w.asym.group_size);
+       out.asym.s_channel = w.asym.s_channel + static_cast<std::size_t>(row_off);
+     }
+--- a/native/src/models/magi2/dit_weights.cpp
++++ b/native/src/models/magi2/dit_weights.cpp
+@@ -74,6 +74,8 @@
+ 
+ struct DenseSlot {
+   bool is_asym_w4a8 = false;
++  packed::Codec codec = packed::Codec::w4a8;
++  std::size_t signs_offset = 0;
+   sw::QuantFormat format = sw::QuantFormat::bf16;
+   int rows = 0;
+   int cols = 0;
+@@ -93,6 +95,8 @@
+ 
+ struct MoeMatrixSlot {
+   bool is_asym_w4a8 = false;
++  packed::Codec codec = packed::Codec::w4a8;
++  std::size_t signs_offset = 0;
+   sw::QuantFormat format = sw::QuantFormat::bf16;
+   int rows = 0;
+   int cols = 0;
+@@ -314,6 +318,47 @@
+   return VecSlot{off, expected_elems};
+ }
+ 
++// Preserve compressed codes in all three memory tiers. Only row scale vectors
++// stored as F16 require a host cast. E8P signs use the same slice as the indices.
++template<class Slot>
++bool add_packed_projection(const Safetensors& st, const std::string& base, int head, int heads, int experts,
++                           Slot& slot, PiecePlan& piece) {
++  if (!st.has(base+".weight_idx") && !st.has(base+".weight_codebook_qtip") &&
++      !st.has(base+".weight_codebook") && !st.has(base+".weight_scale")) return false;
++  const auto spec=quant::parse_comfy_quant(st,base);
++  if(!spec) return false;
++  const auto& name=spec->format;
++  if(name!="convrot_w4a4" && name!="qtip_tcq_2bit" && name!="qtip_tcq_15bit" &&
++     name!="quip_e8p_2bit" && name!="w3a8_int8") return false;
++  const auto f=verify_packed_projection(st,base,slot.rows,slot.cols,experts);
++  const bool c4=f==WeightFormat::int4c, w3=f==WeightFormat::w3a8, e8=f==WeightFormat::e8p2;
++  slot.is_asym_w4a8=true;
++  slot.codec=c4?packed::Codec::int4c : w3?packed::Codec::w3a8 : e8?packed::Codec::e8p2 :
++             f==WeightFormat::qtip15?packed::Codec::qtip15:packed::Codec::qtip2;
++  slot.convrot_groupsize=256;
++  slot.group_size=w3?16:64;
++  auto add=[&](const char* suffix, bool per_head=true, bool to_float=false) {
++    const auto& v=st.at(base+suffix);
++    const auto count=static_cast<std::size_t>(per_head?heads:1);
++    TELA_CHECK(count>0 && v.bytes%count==0, "magi2: invalid head slice");
++    const auto bytes=v.bytes/count;
++    const auto off=per_head?checked::mul(bytes,static_cast<std::size_t>(head)):0;
++    const bool convert=to_float && v.dtype!=Dtype::f32;
++    const auto dst=convert ? checked::mul(bytes,std::size_t{2}) : bytes;
++    const auto ptr=bump_align(piece.bytes,dst);
++    piece.slices.push_back(make_st_slice(st,v,off,bytes,convert ? CopyOp::cast_to_f32 : CopyOp::raw,ptr,dst));
++    return ptr;
++  };
++  slot.data_offset=add(e8?".weight_idx":".weight");
++  slot.s_channel_offset=add(c4?".weight_scale":".weight_s_channel", true, true);
++  if(!c4) {
++    slot.codebook_offset=add(w3?".weight_codebook":e8?".weight_codebook_e8p":".weight_codebook_qtip",false);
++    slot.s_rel_offset=add(".weight_s_rel");
++    if(e8) slot.signs_offset=add(".weight_signs");
++  }
++  return true;
++}
++
+ DenseSlot add_dense_st(const Safetensors& st, std::string_view stem, int rows, int cols, PiecePlan& piece) {
+   const std::string base(stem);
+   const std::string trellis_key = base + ".trellis";
+@@ -341,6 +386,7 @@
+     return slot;
+   }
+ 
++  if (add_packed_projection(st,base,0,1,0,slot,piece)) return slot;
+   const std::string wkey = st.has(base + ".weight") ? (base + ".weight") : base;
+   const TensorView& w = st.at(wkey);
+   TELA_CHECK(w.shape.size() == 2, "magi2 weights: expected 2D weight for " + wkey);
+@@ -457,7 +503,7 @@
+     slot.format = sw::QuantFormat::fp8_e4m3;
+     slot.data_offset = bump_align(piece.bytes, w.bytes);
+     piece.slices.push_back(make_st_slice(st, w, 0, w.bytes, CopyOp::raw, slot.data_offset, w.bytes));
+-    const std::string sc_key = st.has(base + ".weight_scale") ? (base + ".weight_scale") : (base + ".weight_scale_inv");
++    const std::string sc_key = st.has(base + ".weight_scale") ? (base + ".weight_scale") : st.has(base+"_scale") ? base+"_scale" : base+".weight_scale_inv";
+     const std::size_t sc_bytes = checked::mul(std::size_t(rows), sizeof(float));
+     slot.scale_offset = bump_align(piece.bytes, sc_bytes);
+     slot.has_scales = true;
+@@ -539,6 +585,7 @@
+     return slot;
+   }
+ 
++  if (add_packed_projection(st,base,head_idx,total_heads,total_experts,slot,piece)) return slot;
+   const std::string wkey = st.has(base + ".weight") ? (base + ".weight") : base;
+   const TensorView& w = st.at(wkey);
+   TELA_CHECK(w.shape.size() == 3 && w.shape[0] == total_experts,
+@@ -707,14 +754,15 @@
+     slot.format = sw::QuantFormat::fp8_e4m3;
+     slot.data_offset = bump_align(piece.bytes, w_head_bytes);
+     piece.slices.push_back(make_st_slice(st, w, w_head_off, w_head_bytes, CopyOp::raw, slot.data_offset, w_head_bytes));
+-    const std::string sc_key = st.has(base + ".weight_scale") ? (base + ".weight_scale") : (base + ".weight_scale_inv");
++    const std::string sc_key = st.has(base + ".weight_scale") ? (base + ".weight_scale") : st.has(base+"_scale") ? base+"_scale" : base+".weight_scale_inv";
+     const std::size_t sc_head_dst =
+         checked::mul(checked::mul(std::size_t(experts_per_head), std::size_t(rows)), sizeof(float));
+     slot.scale_offset = bump_align(piece.bytes, sc_head_dst);
+     slot.has_scales = true;
+     if (st.has(sc_key)) {
+       const TensorView& sc = st.at(sc_key);
+-      if (sc.shape.size() == 2 && sc.shape[0] == total_experts && sc.shape[1] == rows) {
++      TELA_CHECK(is_float_dtype(sc.dtype),"magi2: FP8 scale dtype mismatch");
++      if ((sc.shape.size() == 2 || (sc.shape.size()==3 && sc.shape[2]==1)) && sc.shape[0] == total_experts && sc.shape[1] == rows) {
+         const std::size_t sc_head_src = sc.bytes / static_cast<std::size_t>(total_heads);
+         const std::size_t sc_head_off = static_cast<std::size_t>(head_idx) * sc_head_src;
+         piece.slices.push_back(
+@@ -845,6 +893,8 @@
+     out.asym.codebook = reinterpret_cast<const float*>(base + slot.codebook_offset);
+     out.asym.s_channel = reinterpret_cast<const float*>(base + slot.s_channel_offset);
+     out.asym.s_rel = reinterpret_cast<const std::uint8_t*>(base + slot.s_rel_offset);
++    out.asym.codec=slot.codec;
++    if(slot.codec==packed::Codec::e8p2)out.asym.signs=reinterpret_cast<const std::uint8_t*>(base+slot.signs_offset);
+     out.asym.rows = slot.rows;
+     out.asym.cols = slot.cols;
+     out.asym.group_size = slot.group_size;
+@@ -876,6 +926,8 @@
+   aq.w2_is_asym_w4a8 = w2.is_asym_w4a8;
+ 
+   if (w13.is_asym_w4a8) {
++    aq.asym.up_codec=w13.codec;
++    if(w13.codec==packed::Codec::e8p2)aq.asym.up_signs=reinterpret_cast<const std::uint8_t*>(w13_base+w13.signs_offset);
+     aq.asym.w13_codes = reinterpret_cast<const std::uint8_t*>(w13_base + w13.data_offset);
+     aq.asym.w13_codebook = reinterpret_cast<const float*>(w13_base + w13.codebook_offset);
+     aq.asym.w13_s_channel = reinterpret_cast<const float*>(w13_base + w13.s_channel_offset);
+@@ -900,6 +952,8 @@
+   }
+ 
+   if (w2.is_asym_w4a8) {
++    aq.asym.down_codec=w2.codec;
++    if(w2.codec==packed::Codec::e8p2)aq.asym.down_signs=reinterpret_cast<const std::uint8_t*>(w2_base+w2.signs_offset);
+     aq.asym.w2_codes = reinterpret_cast<const std::uint8_t*>(w2_base + w2.data_offset);
+     aq.asym.w2_codebook = reinterpret_cast<const float*>(w2_base + w2.codebook_offset);
+     aq.asym.w2_s_channel = reinterpret_cast<const float*>(w2_base + w2.s_channel_offset);
+@@ -1126,6 +1180,11 @@
+             add_moe(pfx + "mlp.moe_mlp.W_down", h, cfg_.moe_d_head(), cfg_.expert_intermediate, p2);
+         (void)push_piece(std::move(p2));
+       }
++      const auto& up=ll.moe_w13[static_cast<std::size_t>(h)];
++      const auto& down=ll.moe_w2[static_cast<std::size_t>(h)];
++      TELA_CHECK(!up.is_asym_w4a8 || !down.is_asym_w4a8 ||
++                 (up.group_size==down.group_size && up.convrot_groupsize==down.convrot_groupsize),
++                 "magi2: inconsistent MoE group sizes");
+     }
+   }
+ 
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -66,6 +66,7 @@
+ 
+ struct FamilyExtras {
+   std::vector<r2v::Source> visual_refs;
++  std::vector<float> audio_ref;
+   fs::path video_vae;
+   fs::path turbo_vae;
+   fs::path audio_vae;
+@@ -85,12 +86,13 @@
+   float spark_topk = 0.25f;
+ };
+ 
+-constexpr std::array<engine::OptionDef, 20> k_family_options = {{
++constexpr std::array<engine::OptionDef, 21> k_family_options = {{
+     {"r2v-image-1", engine::OptionKind::host_path, engine::HttpMode::deny},
+     {"r2v-image-2", engine::OptionKind::host_path, engine::HttpMode::deny},
+     {"r2v-image-3", engine::OptionKind::host_path, engine::HttpMode::deny},
+     {"r2v-image-4", engine::OptionKind::host_path, engine::HttpMode::deny},
+     {"r2v-video", engine::OptionKind::host_path, engine::HttpMode::deny},
++    {"r2v-audio", engine::OptionKind::host_path, engine::HttpMode::deny},
+     {"video-vae", engine::OptionKind::model_asset, engine::HttpMode::allow, engine::OptionRole::none, "vae"},
+     {"turbo-vae", engine::OptionKind::model_asset, engine::HttpMode::allow, engine::OptionRole::none, "vae"},
+     {"audio-vae", engine::OptionKind::model_asset, engine::HttpMode::allow, engine::OptionRole::none, "vae"},
+@@ -111,6 +113,7 @@
+ FamilyExtras parse_extras(const engine::Options& opts) {
+   FamilyExtras ex{};
+   std::array<fs::path, 5> slots{};
++  fs::path audio_slot;
+   for (const std::string& raw : opts.extra) {
+     const parse::OptionPair pair = parse::split_pair(raw, true);
+     const std::string_view key = parse::trim(pair.key);
+@@ -122,6 +125,11 @@
+         throw parse::ValidationError("magi2: missing or duplicate reference file", std::string(key));
+       }
+       slot = parse::path_from_utf8(val);
++    } else if (key == "r2v-audio") {
++      if (val.empty() || !audio_slot.empty()) {
++        throw parse::ValidationError("magi2: missing or duplicate R2V audio file", "r2v-audio");
++      }
++      audio_slot = parse::path_from_utf8(val);
+     } else if (key == "video-vae" || key == "vae") {
+       ex.video_vae = parse::path_from_utf8(val);
+     } else if (key == "turbo-vae" || key == "turbo-vaed") {
+@@ -200,6 +208,12 @@
+       throw parse::ValidationError("magi2: number R2V images consecutively from 1", "r2v-image-1");
+     }
+     ex.visual_refs.push_back(r2v::probe(slots[i], video));
++  }
++  if (!audio_slot.empty()) {
++    if (ex.visual_refs.empty()) {
++      throw parse::ValidationError("magi2: r2v-audio requires an R2V image or video", "r2v-audio");
++    }
++    ex.audio_ref = read_r2v_audio(audio_slot);
+   }
+   return ex;
+ }
+@@ -416,6 +430,11 @@
+       case WeightFormat::asym_w4a8_int8: m.quant = "w4a8"; break;
+       case WeightFormat::nvfp4: m.quant = "nvfp4"; break;
+       case WeightFormat::fp8_e4m3: m.quant = "fp8"; break;
++      case WeightFormat::int4c: m.quant = "int4c"; break;
++      case WeightFormat::qtip2: m.quant = "qtip2"; break;
++      case WeightFormat::qtip15: m.quant = "qtip1.5"; break;
++      case WeightFormat::e8p2: m.quant = "e8p2"; break;
++      case WeightFormat::w3a8: m.quant = "w3a8"; break;
+       case WeightFormat::exl3: m.quant = "exl3"; break;
+     }
+     return m;
+@@ -640,9 +659,14 @@
+       if (ref.video) ++videos;
+       else ++images;
+     }
++    const bool has_audio_ref = !extras_.audio_ref.empty();
++    if (has_audio_ref) {
++      TELA_CHECK(cfg_.audio_in_channels == k_ref_audio_channels, "magi2: incompatible EAR reference channels");
++      ref_kinds.push_back(RefKind::audio);
++    }
+     const std::string raw_prompt = in.prompt ? std::string(in.prompt) : std::string{};
+     const std::string formatted = format_text(ref_kinds.empty() ? raw_prompt :
+-                                               normalize_r2v_prompt(raw_prompt, images, videos));
++                                               normalize_r2v_prompt(raw_prompt, images, videos, has_audio_ref ? 1 : 0));
+ 
+     std::vector<__nv_bfloat16> text_feats_h;
+     int l_text = 0;
+@@ -709,6 +733,10 @@
+     std::vector<float> ref_rows;
+     encode_visual_refs(extras_.visual_refs, extras_.video_vae, cfg_.video_in_channels, codec_arena_, cancel_flag_,
+                        stream, studio, refs, ref_rows);
++    if (has_audio_ref) {
++      refs.audio_lengths.push_back(checked::narrow<int>(extras_.audio_ref.size() / k_ref_audio_channels));
++      refs.audio_parents.push_back(-1);
++    }
+     const auto layout = make_r2v_layout(n_video, n_audio, l_text, refs);
+     TELA_CHECK(ref_rows.size() == std::size_t(layout.ref_rows) * cfg_.video_in_channels,
+                "magi2: inconsistent reference latent grid");
+@@ -716,11 +744,14 @@
+       write_stderr_locked("[magi2.r2v] images=" + std::to_string(images) + " videos=" +
+                           std::to_string(videos) + " rows=" + std::to_string(layout.ref_rows) + "\n");
+     }
++    if (studio && has_audio_ref) {
++      write_stderr_locked("[magi2.r2v] audio_rows=" + std::to_string(layout.audio_ref_rows) + "\n");
++    }
+     const double encode_ms = elapsed_ms(t_enc0);
+     emit_progress(fn, ctx, TELA_STAGE_ENCODE_DONE, 1, 1);
+ 
+     const auto t_sample0 = Clock::now();
+-    const int total_rows = n_video + n_audio + l_text + layout.ref_rows;
++    const int total_rows = checked::narrow<int>(layout.perm.size());
+     const auto sizes = layout.sizes;
+ 
+     const std::vector<RopeCoord> coords_h =
+@@ -745,8 +776,10 @@
+     const std::size_t o_vid_rows = take(all_vid_bytes);
+     const std::size_t o_v_vid_rows = take(all_vid_bytes);
+     const std::size_t o_v_vid_lat = take(vid_elems * sizeof(float));
+-    const std::size_t o_aud_lat = take(aud_elems * sizeof(float));
+-    const std::size_t o_v_aud = take(aud_elems * sizeof(float));
++    // DiT projects all rows. Only the target prefix is stepped and decoded.
++    const std::size_t all_aud_bytes = checked::mul(checked::add(aud_elems, extras_.audio_ref.size()), sizeof(float));
++    const std::size_t o_aud_lat = take(all_aud_bytes);
++    const std::size_t o_v_aud = take(all_aud_bytes);
+     const std::size_t o_text = take(text_feats_h.size() * sizeof(__nv_bfloat16));
+     const std::size_t o_coords = take(coords_h.size() * sizeof(RopeCoord));
+     const std::size_t o_raw_t = take(static_cast<std::size_t>(total_rows) * sizeof(float));
+@@ -771,6 +804,9 @@
+     PinnedUploader stage("magi2_step_stage");
+     stage.upload(d_vid_lat, init_vid_h.data(), vid_elems * sizeof(float), stream);
+     stage.upload(d_aud_lat, init_aud_h.data(), aud_elems * sizeof(float), stream);
++    if (has_audio_ref) {
++      stage.upload(d_aud_lat + aud_elems, extras_.audio_ref.data(), extras_.audio_ref.size() * sizeof(float), stream);
++    }
+     if (!text_feats_h.empty()) {
+       stage.upload(d_text, text_feats_h.data(), text_feats_h.size() * sizeof(__nv_bfloat16), stream);
+     }
+--- a/native/src/models/magi2/r2v_layout.h
++++ b/native/src/models/magi2/r2v_layout.h
+@@ -1,12 +1,15 @@
+ #pragma once
+ 
+ #include "core/checked.h"
++#include "core/safetensors.h"
+ #include "models/magi2/schedule.h"
+ 
+ #include <array>
+ #include <charconv>
++#include <cmath>
+ #include <cstddef>
+ #include <cstdint>
++#include <filesystem>
+ #include <stdexcept>
+ #include <string>
+ #include <string_view>
+@@ -18,8 +21,36 @@
+ struct R2VLayout {
+   std::array<int, 3> sizes{};
+   std::vector<std::int32_t> perm, inv_perm;
+-  int ref_rows = 0;
++  int ref_rows = 0;  // video modality, including both images and videos
++  int audio_ref_rows = 0;
+ };
++
++// The Studio worker exports normalized EAR latents, never raw audio samples.
++inline constexpr int k_ref_audio_channels = 64;
++inline constexpr int k_max_ref_audio_rows = 1293;  // ceil(30 s * 44100 / 1024)
++
++inline std::vector<float> read_r2v_audio(const std::filesystem::path& file) {
++  std::error_code ec;
++  if (file.extension() != ".safetensors" || !std::filesystem::is_regular_file(file, ec) ||
++      std::filesystem::file_size(file, ec) > (1u << 20) || ec) {
++    throw std::invalid_argument("magi2: r2v-audio must be one local .safetensors file up to 1 MiB");
++  }
++  const Safetensors st(file);
++  if (st.names().size() != 1 || !st.has("audio")) {
++    throw std::invalid_argument("magi2: r2v-audio requires one normalized audio tensor");
++  }
++  const auto& t = st.at("audio");
++  if (t.dtype != Dtype::f32 || t.shape.size() != 2 || t.shape[0] < 1 ||
++      t.shape[0] > k_max_ref_audio_rows || t.shape[1] != k_ref_audio_channels) {
++    throw std::invalid_argument("magi2: r2v-audio expects F32 [1..1293, 64]");
++  }
++  std::vector<float> values(static_cast<std::size_t>(t.shape[0]) * k_ref_audio_channels);
++  read_into(st, "audio", values.data(), values.size());
++  for (const float v : values) {
++    if (!std::isfinite(v)) throw std::invalid_argument("magi2: non-finite r2v-audio value");
++  }
++  return values;
++}
+ 
+ inline void validate_visual_ref_counts(int images, int videos) {
+   if (images < 0 || images > 50 || videos < 0 || videos > 10) {
+@@ -31,8 +62,14 @@
+   if (video <= 0 || audio < 0 || text < 0) {
+     throw std::invalid_argument("magi2: invalid target sequence lengths");
+   }
+-  if (!refs.audio_lengths.empty() || !refs.audio_parents.empty()) {
+-    throw std::invalid_argument("magi2: visual R2V does not support reference audio");
++  if (refs.audio_lengths.size() != refs.audio_parents.size() || refs.audio_lengths.size() > 1) {
++    throw std::invalid_argument("magi2: expected at most one standalone reference audio");
++  }
++  const int ref_audio = refs.audio_lengths.empty() ? 0 : refs.audio_lengths.front();
++  if (!refs.audio_lengths.empty() &&
++      (refs.audio_parents.front() != -1 || ref_audio < 1 || ref_audio > k_max_ref_audio_rows ||
++       (refs.image_hw.empty() && refs.video_thw.empty()))) {
++    throw std::invalid_argument("magi2: invalid reference audio length, parent or missing visual reference");
+   }
+   validate_visual_ref_counts(checked::narrow<int>(refs.image_hw.size()), checked::narrow<int>(refs.video_thw.size()));
+ 
+@@ -51,22 +88,33 @@
+ 
+   R2VLayout layout;
+   layout.ref_rows = total - target;
+-  layout.sizes = {video + layout.ref_rows, audio, text};
++  layout.audio_ref_rows = ref_audio;
++  total = checked::narrow<std::int32_t>(checked::add(total, ref_audio));
++  layout.sizes = {video + layout.ref_rows, audio + ref_audio, text};
+   layout.perm.resize(static_cast<std::size_t>(total));
+   layout.inv_perm.resize(static_cast<std::size_t>(total));
+-  for (int row = 0; row < total; ++row) {
+-    int sequence = row;
+-    if (row >= video) {
+-      sequence = row < layout.sizes[0] ? target + (row - video) : row - layout.ref_rows;
++  // RoPE/time order is target V,A,T followed by reference A,images,videos.
++  // DiT batches rows by modality and keeps the target prefix in each batch.
++  int row = 0;
++  auto append = [&](int start, int count) {
++    for (int i = 0; i < count; ++i, ++row) {
++      layout.perm[static_cast<std::size_t>(row)] = start + i;
++      layout.inv_perm[static_cast<std::size_t>(start + i)] = row;
+     }
+-    layout.perm[static_cast<std::size_t>(row)] = sequence;
+-    layout.inv_perm[static_cast<std::size_t>(sequence)] = row;
+-  }
++  };
++  append(0, video);
++  append(target + ref_audio, layout.ref_rows);
++  append(video, audio);
++  append(target, ref_audio);
++  append(video + audio, text);
+   return layout;
+ }
+ 
+-inline std::string normalize_r2v_prompt(std::string_view prompt, int images, int videos) {
++inline std::string normalize_r2v_prompt(std::string_view prompt, int images, int videos, int audios = 0) {
+   validate_visual_ref_counts(images, videos);
++  if (audios < 0 || audios > 1 || (audios && images + videos == 0)) {
++    throw std::invalid_argument("magi2: reference audio requires R2V image or video input");
++  }
+   struct Tag {
+     std::string_view alias;
+     std::string_view canonical;
+@@ -75,8 +123,8 @@
+   const Tag tags[] = {
+       {"图片", "figure_", images}, {"图", "figure_", images}, {"image", "figure_", images},
+       {"figure", "figure_", images}, {"视频", "video_", videos}, {"video", "video_", videos},
+-      {"参考", "ref_", images + videos}, {"ref", "ref_", images + videos},
+-      {"音频", "audio_", 0}, {"audio", "audio_", 0},
++      {"参考", "ref_", images + videos + audios}, {"ref", "ref_", images + videos + audios},
++      {"音频", "audio_", audios}, {"audio", "audio_", audios},
+   };
+   auto ascii_word = [](char c) {
+     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+--- a/native/tests/cpu/models/magi2_host_spec.cpp
++++ b/native/tests/cpu/models/magi2_host_spec.cpp
+@@ -427,6 +427,74 @@
+   std::printf("PASS magi2_host_spec: visual R2V layout, RoPE, bounds and overflow\n");
+ }
+ 
++void test_r2v_audio(const fs::path& dir) {
++  std::vector<float> samples(3 * 64, 0.125f);
++  samples[0] = -1.25f;
++  samples[64] = 0.0f;
++  samples.back() = 1.5f;
++  auto write = [&](const char* filename, const char* key, std::int64_t rows, std::int64_t cols) {
++    const auto path = dir / filename;
++    const std::vector<std::pair<std::string, TensorView>> views = {
++        {key, TensorView{Dtype::f32, {rows, cols}, reinterpret_cast<const std::byte*>(samples.data()),
++                         samples.size() * sizeof(float)}}};
++    write_safetensors(path, views);
++    return path;
++  };
++  check::require(m2::read_r2v_audio(write("ref_ok.safetensors", "audio", 3, 64)) == samples,
++                 "R2V must preserve normalized audio in time-major layout");
++  auto rejects_file = [](const fs::path& path) {
++    check::require(!check::error_of([&] { (void)m2::read_r2v_audio(path); }).empty(),
++                   "invalid reference audio file accepted");
++  };
++  rejects_file(write("ref_key.safetensors", "wrong", 3, 64));
++  rejects_file(write("ref_shape.safetensors", "audio", 64, 3));
++  samples[64] = std::numeric_limits<float>::quiet_NaN();
++  rejects_file(write("ref_nan.safetensors", "audio", 3, 64));
++
++  m2::RefCoordSpecs refs;
++  refs.image_hw = {{1, 2}};
++  refs.video_thw = {{1, 1, 1}};
++  refs.audio_lengths = {3};
++  refs.audio_parents = {-1};
++  const auto layout = m2::make_r2v_layout(2, 1, 2, refs);
++  check::require(layout.sizes == std::array<int, 3>{5, 4, 2} && layout.ref_rows == 3 && layout.audio_ref_rows == 3 &&
++                     layout.perm == std::vector<std::int32_t>{0, 1, 8, 9, 10, 2, 5, 6, 7, 3, 4},
++                 "R2V audio must follow target audio in modality order and precede images in sequence order");
++  const auto coords = m2::build_multimodal_coords({2, 1, 1}, 25.0, 1, 2, refs);
++  check::require(coords.size() == layout.perm.size() && coords[5].t < coords[6].t && coords[6].t < coords[7].t &&
++                     coords[7].t < coords[8].t && coords[8].t < coords[10].t,
++                 "R2V standalone audio must have its own RoPE time span before reference visuals");
++  for (std::size_t i = 0; i < layout.perm.size(); ++i) {
++    check::require(layout.inv_perm.at(static_cast<std::size_t>(layout.perm[i])) == static_cast<std::int32_t>(i),
++                   "R2V audio inverse permutation mismatch");
++  }
++  check::require(m2::normalize_r2v_prompt("@音频1 @Image1 @ref3 @Audio1", 1, 1, 1) ==
++                     "audio_1 figure_1 ref_3 audio_1",
++                 "R2V audio aliases or numbering mismatch");
++  check::require(!check::error_of([] { (void)m2::normalize_r2v_prompt("@Audio2", 1, 0, 1); }).empty(),
++                 "R2V accepted a second audio slot");
++  auto rejects = [&] {
++    check::require(!check::error_of([&] { (void)m2::make_r2v_layout(2, 1, 2, refs); }).empty(),
++                   "invalid R2V audio layout accepted");
++  };
++  refs.image_hw.clear();
++  refs.audio_lengths = {1293};
++  check::require(m2::make_r2v_layout(2, 1, 2, refs).sizes[1] == 1294, "30 s audio must fit with a video reference");
++  refs.audio_lengths = {1294};
++  rejects();
++  refs.audio_lengths = {0};
++  rejects();
++  refs.audio_lengths = {1};
++  refs.audio_parents = {0};
++  rejects();
++  refs.audio_parents.clear();
++  rejects();
++  refs.audio_lengths = {1, 1};
++  refs.audio_parents = {-1, -1};
++  rejects();
++  std::printf("PASS magi2_host_spec: R2V standalone audio, aliases, RoPE and bounds\n");
++}
++
+ void test_r2v_prompt() {
+   const auto normalized = m2::normalize_r2v_prompt("让@图片1和@图2模仿@视频1的动作，参考@Ref3。", 2, 1);
+   check::require(m2::format_text(normalized) == "让figure_1和figure_2模仿video_1的动作，参考ref_3。",
+@@ -965,6 +1033,7 @@
+     test_config_and_validation(tmp.dir);
+     test_schedule_and_coords();
+     test_r2v_layout();
++    test_r2v_audio(tmp.dir);
+     test_r2v_prompt();
+     test_prompt_and_markdown();
+     test_lora_names_v3_v4_and_moe_rejection(tmp.dir);

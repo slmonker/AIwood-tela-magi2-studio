@@ -1,0 +1,139 @@
+diff --git a/native/src/engine/registry.cpp b/native/src/engine/registry.cpp
+--- a/native/src/engine/registry.cpp
++++ b/native/src/engine/registry.cpp
+@@ -3,12 +3,8 @@
+ #include "core/safetensors.h"
+ #include "engine/media.h"
+ #include "kernels/linear/nvfp4_format.h"
+-#include "models/h3/pipeline.h"
+-#include "models/ideogram4/pipeline.h"
+ #include "models/magi2/pipeline.h"
+ #include "models/qwen3vl/qwen3vl.h"
+-#include "models/relayvsr/pipeline.h"
+-#include "models/seedvr2/pipeline.h"
+ 
+ #include <format>
+ #include <stdexcept>
+@@ -34,7 +30,7 @@
+     if (cur.empty()) {
+       const auto fmt_it = st.metadata().find("format");
+       if (fmt_it != st.metadata().end() && parse::trim(fmt_it->second) == "tela_av_latent_v1") {
+-        cur = "h3";
++        throw ValidationError("decode: this Studio build supports MAGI-2 only", "inputs");
+       } else {
+         throw ValidationError(
+             std::format("decode: '{}' is missing 'family' metadata (expected a tela latent file)",
+@@ -64,10 +60,6 @@
+ 
+ std::span<const Family> builtin_families() {
+   static const Family k_families[] = {
+-      models::h3::family(),
+-      models::seedvr2::family(),
+-      models::relayvsr::family(),
+-      models::ideogram4::family(),
+       models::magi2::family(),
+   };
+   return k_families;
+diff --git a/native/apps/tela/cli.h b/native/apps/tela/cli.h
+--- a/native/apps/tela/cli.h
++++ b/native/apps/tela/cli.h
+@@ -18,7 +18,7 @@
+ 
+ inline std::string usage_text() {
+   return
+-      "usage: tela render [-i|--input <path>] [--ref <path>[:<size>|:match|:max][:w<range>][:prompt] ...] [--refmod <name|path>[:strength[:copies]] ...] [--shots <@storyboard.json>]\n"
++      "usage: tela render [-i|--input <path>] [--ref <path>[:<size>|:match|:max][:w<range>][:prompt] ...] [--shots <@storyboard.json>]\n"
+       "                   [--first-frame <path>] [--last-frame <path>] [--extend <path>[:<frames>][:at=<idx>][:head|:tail][:no-audio][:soft] ...] --prompt <text|@file> [--prompt-neg <text|@file>]\n"
+       "                   [--size <0.92mp|WxH> | --width <w> --height <h>] [--frames <n>] [--seed <n|-1>]\n"
+       "                   [--sampler <lcm|euler|piflow|res_multistep|res_2s|er_sde|euler_ancestral|dpmpp_2m|dpmpp_2m_sde|dpmpp_3m_sde|unipc>] [--steps <n>] [--knots <csv>] [--cfg <float>] [--shift <vid/aud>]\n"
+@@ -36,7 +36,6 @@
+       "                   [-o out.mp4|out.png|folder/] [--name <template>] [--metadata embed|sidecar|none] [--from <file.png|json|mp4|safetensors>] [--offline]\n"
+       "       tela render --request request.safetensors -o latent.safetensors [--quant <part>=<type> ...] [--key value ...]\n"
+       "       tela decode <seg1.safetensors> [<seg2.safetensors>[:overlap=<N|auto>] ...] -o <out.mp4|out.png|out.safetensors> [--overlap <auto|N>] [--crf <0..51>] [--pix-fmt yuv420p|yuv444p] [--video-codec libx264|h264_nvenc|auto] [--video-preset <preset>] [--models <dir>] [--device <n>] [--vram-budget <spec>] [--ram-budget <spec>] [--spill-dir <dir>] [--quant vae-video-dec=<type>]\n"
+-      "       tela refmod --ref <path>[:<size>|:match|:max] ... -o <name|path> [--checkpoint <path>] [--family <name>] [--name <label>] [--mask <path>] [--concept <type>] [--description <text>] [--retention <0..1|preset>] [--dtype f32|f16|bf16] [--models <dir>] [--device <n>]\n"
+       "       tela serve [--models <dir>] [--checkpoint <file> | --preset <file>] [--port 8765 | --listen 127.0.0.1:8765] [--api-key <key> | --api-key-file <path>] [--start-free] [--idle-unload-seconds <n>] [--crf <0..51>] [--pix-fmt yuv420p|yuv444p] [--video-codec libx264|h264_nvenc|auto] [--video-preset <preset>] [--key value ...]\n"
+       "       tela doctor [--json] [--device <n>] [--models <dir>]\n"
+       "       tela quantize --in <checkpoint> -o <out.safetensors> [--format int4|nvfp4] [--act-scales <file>] [--hessians <dir>] [--hadamard none|16] [--av-lambda <f>] [--keep-int8-blocks <csv>] [--lora ...] [--models <dir>] [--device <n>]\n"
+@@ -54,14 +53,12 @@
+       "       :w<n>, :w<a>-<b>, or :w<a>,<b> scopes an image/video ref to 0-based windows\n"
+       "       :prompt keeps a ref in the prompt encoder only, skipping VAE latents\n"
+       "       --ref-tokens full|codec[:drop]|pcrg[:drop[:sigma]] [--ref-mask <path|off>] [--ref-vlm-drop on|off] [--ref-cache off|auto|dna|dna:<steps>]\n"
+-      "       --refmod <name|path>[:strength[:copies]] (bare names search model roots; writes go to $TELA_MODELS/refmods/)\n"
+       "vram:  --vram-budget <auto|3gb|4gb|6gb|8gb|12gb|16gb|24gb|<MiB>mb|<GiB>gb> [--ram-budget <auto|<GiB>gb|<MiB>mb>] [--spill-dir <dir>] [--gpu-limit <10..100[%]|off|auto>] [--qkv-chunk <auto|off|N>] [--preload-codecs on|off]\n"
+-      "       [--refiner-residency auto|host] (H3 only, host uses about 1.5 GiB of system RAM)\n"
+       "       [--window-frames <0|n>] [--window-overlap <0|n>] [--window-rope local|global] [--window-blend auto|average|pin[:carry]|warmup[:steps[:carry]]] [--prefix-noise-aug <0..0.5>]\n"
+       "output: omit -o (or pass a folder) to auto-name inside $TELA_OUTPUT_DIR (default: ~/tela-output/) using --name / $TELA_OUTPUT_NAME; never overwrites unless TELA_OVERWRITE=1\n"
+       "speed: --spark [on|off] enables sparse attention; --spectral [off|on|speed] runs coarse-to-fine DCT diffusion (default off; on keeps refs full-res, speed also shrinks dense refs on coarse steps)\n"
+       "       --step-cache <off|reuse|tea|taylor|reuse+tea|reuse+taylor|liteca> caches multi-step DiT work, default off; liteca accelerates >=10-step deterministic ODE schedules (e.g. --sampler euler) with zero extra knobs\n"
+-      "hud:   --preview <auto|on|off|linear|vae|path>[:fps=<N>] (default auto: live HUD on TTY; uses family preview VAE when available or linear/progress fallback)\n"
++      "hud:   --preview off (MAGI-2 Studio handles sampling previews)\n"
+       "       --preview-scale <0.5..4> (default 1: scale live preview and final Kitty image)\n"
+       "stop:  --stop-after-step <k> with -o <path.safetensors> saves step-k video/audio x0; --stop-preview <path.mp4> also decodes that x0 into a confirm-pass preview; --resume <path.safetensors> / --resume-dir <dir> save and restore bit-exact step checkpoints\n"
+       "env:   TELA_MODELS (primary/write root, default ~/.tela/models), COMFYUI_MODELS (read-only fallback, default ~/ComfyUI/models, set off to disable), HF_HUB_CACHE / HF_HOME (read-only HF cache fallback after ComfyUI, default ~/.cache/huggingface/hub, set off to disable), TELA_CACHE (default ~/.cache/tela), TELA_SPILL_DIR (default $TELA_CACHE/spill), TELA_OUTPUT_DIR (default ~/tela-output), TELA_OUTPUT_NAME, TELA_OVERWRITE, TELA_CRF (default 16), TELA_VIDEO_CODEC (default libx264), TELA_VIDEO_PRESET, TELA_FFMPEG, TELA_FFPROBE, TELA_VRAM_BUDGET, TELA_RAM_BUDGET, TELA_GPU_LIMIT, TELA_PRELOAD_CODECS, TELA_STRICT_FASTPATH, TELA_PREVIEW_PROTO, TELA_API_KEY, TELA_OFFLINE, HF_TOKEN, CIVITAI_TOKEN";
+diff --git a/native/apps/tela/main.cpp b/native/apps/tela/main.cpp
+--- a/native/apps/tela/main.cpp
++++ b/native/apps/tela/main.cpp
+@@ -16,18 +16,6 @@
+ int main(int argc, char** argv) {
+   tela::os::init_console_utf8();
+   tela::cli::install_cli_signal_handlers();
+-  if (tela::os::env_var("TELA_RAM_BUDGET").empty()) {
+-    if (const std::string legacy = tela::os::env_var("H3_HOST_RAM_MB"); !legacy.empty()) {
+-      char* end = nullptr;
+-      const long long mb = std::strtoll(legacy.c_str(), &end, 10);
+-      if (end != legacy.c_str() && *end == '\0' && mb > 0)
+-        tela::os::set_env("TELA_RAM_BUDGET", (std::to_string(mb) + "mb").c_str());
+-    }
+-  }
+-  if (tela::os::env_var("TELA_HOST_PIN_LIMIT_MB").empty()) {
+-    if (const std::string legacy = tela::os::env_var("H3_HOST_PIN_LIMIT_MB"); !legacy.empty())
+-      tela::os::set_env("TELA_HOST_PIN_LIMIT_MB", legacy.c_str());
+-  }
+   try {
+     const std::vector<std::string> args = tela::os::command_line_args(argc, argv);
+     std::size_t cmd_i = 1;
+@@ -42,7 +30,7 @@
+       break;
+     }
+     if (cmd_i >= args.size())
+-      tela::cli::usage("the command is `render`, `decode`, `refmod`, `serve`, `doctor`, `quantize`, or `pull`");
++      tela::cli::usage("the command is `render`, `decode`, `serve`, `doctor`, `quantize`, or `pull`");
+     const std::string& cmd = args[cmd_i];
+     if (cmd == "studio-encode") {
+       tela::fetch::set_offline(true);
+@@ -59,12 +47,11 @@
+     const std::vector<std::string> rest(args.begin() + static_cast<std::ptrdiff_t>(cmd_i + 1), args.end());
+     if (cmd == "render") return tela::cli::render::run(rest);
+     if (cmd == "decode") return tela::cli::decode::run(rest);
+-    if (cmd == "refmod") return tela::cli::refmod::run(rest);
+     if (cmd == "serve") return tela::cli::http::run(rest);
+     if (cmd == "doctor") return tela::cli::doctor::run(rest);
+     if (cmd == "quantize") return tela::cli::quantize::run(rest);
+     if (cmd == "pull") return tela::cli::pull::run(rest);
+-    tela::cli::usage("the command is `render`, `decode`, `refmod`, `serve`, `doctor`, `quantize`, or `pull`");
++    tela::cli::usage("the command is `render`, `decode`, `serve`, `doctor`, `quantize`, or `pull`");
+   } catch (const std::exception& error) {
+     std::fprintf(stderr, "tela: %s\n", error.what());
+     return 1;
+diff --git a/native/apps/tela/render.cpp b/native/apps/tela/render.cpp
+--- a/native/apps/tela/render.cpp
++++ b/native/apps/tela/render.cpp
+@@ -601,18 +601,6 @@
+   std::vector<std::string> base_cli_options = cli.spec.options;
+   apply_bare_audio_default(base_cli_options, cli.spec.has_bare_audio_flag, pre_probed ? &pre_probed->spec : nullptr);
+   check_audio_ref_mode(cli.refs.audios.size(), base_cli_options);
+-  const bool target_is_h3 =
+-      !pre_target.standalone_upscaler &&
+-      (!pre_probed || (pre_probed->family && std::string_view(pre_probed->family->name) == "h3"));
+-  if (target_is_h3) {
+-    const float eff_cfg = cli.spec.cfg > 0.0f ? cli.spec.cfg : pre_target.parsed.cfg_scale;
+-    const std::string_view eff_prompt_neg = !cli.spec.prompt_neg.empty()
+-                                                ? std::string_view(cli.spec.prompt_neg)
+-                                                : std::string_view(pre_target.parsed.prompt_neg);
+-    if (eff_cfg > 1.0f && parse::trim(eff_prompt_neg).empty())
+-      throw engine::ValidationError("cfg: --cfg > 1.0 requires a non-empty --prompt-neg (negative prompt)",
+-                                    "prompt-neg");
+-  }
+ 
+   const bool is_batch = !cli.batch_guides.empty();
+   const std::size_t run_count = is_batch ? cli.batch_guides.size() : 1;

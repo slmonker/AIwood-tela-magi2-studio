@@ -4,7 +4,7 @@
 
 在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-**[下载 Windows x64 普通版 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**[下载 Windows x64 普通版 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
 **模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
 
@@ -14,7 +14,7 @@
 
 ## AI 生成演示
 
-点击封面即可在线播放。人物与场景均为 AI 合成，六条样片只在 GitHub 展示，未打入 Windows 整合包。
+点击封面即可在线播放。人物与场景均为 AI 合成，四条样片只在 GitHub 展示，未打入 Windows 整合包。
 
 <table>
   <tr>
@@ -36,21 +36,9 @@
       文生视频 · 10 秒 · 896 × 512
     </td>
     <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="道场内的近身攻防与腾空动作。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo"><strong>▶ 道场对决</strong></a><br>
-      文生视频 · 10 秒 · 896 × 512
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="从高处落下，站定在挂满红灯笼的街道中央。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=street-arena"><strong>▶ 长街擂台</strong></a><br>
-      文生视频 · 10 秒 · 896 × 512
-    </td>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="逆光中的两人连续出招、格挡、转身。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=sparring"><strong>▶ 拆招</strong></a><br>
-      文生视频 · 10 秒 · 896 × 512
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=close-combat"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/close-combat.jpg" alt="阳光透过木窗，两名女子近身交手。画面经 VOVR 2× 放大。" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=close-combat"><strong>▶ 近身交锋</strong></a><br>
+      文生视频 · VOVR 2× · 10 秒 · 1792 × 1024
     </td>
   </tr>
 </table>

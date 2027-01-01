@@ -4,7 +4,7 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**[Windows x64 standard edition · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all four clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
 **Model downloads**　[MAGI-2 W4A8 on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) · [VOVR on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI) · [VOVR on Quark](https://pan.quark.cn/s/5e3cc6d18182) · [Where to put the files](#magi-2-w4a8)
 
@@ -14,7 +14,7 @@ Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for 
 
 ## AI-generated demos
 
-Select a cover to play a clip. The people and scenes are AI-generated. All six examples are hosted on GitHub and excluded from the Windows ZIP.
+Select a cover to play a clip. The people and scenes are AI-generated. All four examples are hosted on GitHub and excluded from the Windows ZIP.
 
 <table>
   <tr>
@@ -36,21 +36,9 @@ Select a cover to play a clip. The people and scenes are AI-generated. All six e
       Text-to-video · 10 s · 896 × 512
     </td>
     <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo.jpg" alt="Close exchanges and a leap inside a crowded dojo." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo"><strong>▶ Dojo Duel</strong></a><br>
-      Text-to-video · 10 s · 896 × 512
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/street-arena.jpg" alt="An airborne entrance lands in the middle of a lantern-lined street." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=street-arena"><strong>▶ Street Arena</strong></a><br>
-      Text-to-video · 10 s · 896 × 512
-    </td>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/sparring.jpg" alt="Two fighters trade strikes and blocks in a sunlit hall." width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=sparring"><strong>▶ Close Quarters</strong></a><br>
-      Text-to-video · 10 s · 896 × 512
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=close-combat"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/close-combat.jpg" alt="Two women trade rapid blows in a sunlit room. Upscaled with VOVR 2×." width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=close-combat"><strong>▶ Face to Face</strong></a><br>
+      Text-to-video · VOVR 2× · 10 s · 1792 × 1024
     </td>
   </tr>
 </table>

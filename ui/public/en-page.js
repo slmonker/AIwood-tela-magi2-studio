@@ -8,6 +8,14 @@ globalThis.studioLexicon.add({
   "选择或更换尾帧": "Choose or replace the last frame",
   "尾帧预览": "Last frame preview",
   "可同时拖入两张图，第一张为首帧，第二张为尾帧。每张不超过 25 MiB。": "Drop two images together to set the first and last frames in order. Up to 25 MiB each.",
+  // VOVR Studio 2x
+  "VOVR 二倍超清": "VOVR 2× upscaling",
+  "一键超清": "Upscale 2×",
+  "停止超清": "Stop upscaling",
+  "切换超清前后画面": "Compare source and upscaled video",
+  "超清前": "Source",
+  "超清版": "Upscaled",
+
   "在此浏览器自动保存": "Autosaves in this browser",
   "正在保存素材…": "Saving media…",
   "草稿已在本机保存": "Draft saved locally",
@@ -218,7 +226,7 @@ globalThis.studioLexicon.add({
   "查看文件路径": "Show file paths",
   "本地作品": "Local videos",
   "刷新列表": "Refresh list",
-  "RTX 30 / 40 / 50 系列   ·   不自动下载模型": "RTX 30 / 40 / 50 series   ·   No automatic model downloads",
+  "计算能力 7.5   ·   不自动下载模型": "Compute capability 7.5   ·   No automatic model downloads",
   "连接本地模型": "Connect local models",
   "选择电脑上已有的文件夹。只读引用原文件，不上传、不复制、不下载。": "Choose existing folders on this PC. Model files are read in place and stay on your computer.",
   "识别结果": "Detected files",

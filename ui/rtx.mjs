@@ -1,3 +1,4 @@
+import {edition,noRtx} from './edition.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFile,spawn} from 'node:child_process';
@@ -11,9 +12,11 @@ const clip=new RegExp('^MAGI2_(?:'+modelRoles.join('|')+')_\\d+_[a-f0-9]{6}(?:_r
 const fail=message=>{throw Error(message)};
 export function wantsRtx(body){
   if(body.rtx!==undefined&&typeof body.rtx!=='boolean')fail('补帧开关必须为布尔值。');
+  if(body.rtx===true&&!edition.interpolation)fail(noRtx);
   return body.rtx===true;
 }
 export function rtxInfo(root,runtime,gpu){
+  if(!edition.interpolation)return {version:0,ready:false,reason:noRtx,python:''};
   const python=runtime.rtxPython||'';
   let reason='';
   if(!fs.existsSync(path.join(root,'tools','rtx_interpolate.py')))reason='补帧组件不完整，请检查工作台文件。';
@@ -103,6 +106,7 @@ function runWorker(j,exe,args,env,root,track){
 // The original file is complete before this stage begins. Never hand the
 // worker its destination name. Publish only after a successful mux and probe.
 export async function interpolate({root,j,source,runtime,env,track,guard,append,worker=runWorker}){
+  if(!edition.interpolation)fail(noRtx);
   const {input,target,url,sourceUrl}=source;
   const partial=target+'.'+j.id+'.part';
   const stats=j.rtx={state:'running',sourceUrl,url:'',frame:0,total:0,cuts:0,fps:0,error:''};

@@ -1,6 +1,7 @@
 // Only nvidia-smi is needed for the Studio monitor. Do not initialize CUDA,
 // load a checkpoint or reserve VRAM just to display the controls.
-const targets = new Set([8.6,8.9,12]);
+import {edition} from './edition.mjs';
+const targets = new Set([edition.compute]);
 const number = value => /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : null;
 const uuidPattern = /^GPU-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const common = ['index','uuid','pci.bus_id','name','driver_version',
@@ -84,10 +85,8 @@ export async function magiGpuStatus(run,env=process.env){
 }
 
 export function gpuIssue(gpu){
-  if(gpu.computeCap===7.5)
-    return '此版本不支持 RTX 20 系列（计算能力 7.5）生成视频。可以预检模型，生成需使用 RTX 30、40 或 50 系列。';
-  if(!targets.has(gpu.computeCap))return gpu.computeCap
-    ?'当前显卡的计算能力为 '+gpu.computeCap.toFixed(1)+'，此版本支持 8.6、8.9 和 12.0。'
-    :'无法识别显卡计算能力，请更新 NVIDIA 驱动后重试。';
+  const cap=gpu?.computeCap;
+  if(!Number.isFinite(cap))return '无法识别显卡计算能力，请更新 NVIDIA 驱动后重试。';
+  if(!targets.has(cap))return '当前显卡的计算能力为 '+cap.toFixed(1)+'，本测试包仅支持 SM75（RTX 20 系，计算能力 7.5）。';
   return '';
 }

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TELA Studio · MAGI-2 Refiner</title><link rel="stylesheet" href="/magi.css?v=moe0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
+<title>TELA Studio · MAGI-2 · RTX 20 SM75</title><link rel="stylesheet" href="/magi.css?v=sm75moe2"><link rel="stylesheet" href="/library.css?v=refiner3">
 <link rel="stylesheet" href="/language.css?v=lang0101">
 </head><body>
 <header><div class="bar">
@@ -21,6 +21,9 @@
  <div class="backend"><b id="indicator"></b><span id="health" role="status">连接本机</span><button id="refresh" title="刷新" aria-label="刷新">↻</button><button id="exit">退出</button></div>
 </div></header>
 <main>
+ <aside class="sm75Banner" aria-label="测试版说明">
+  <strong>RTX 20 · SM75</strong><span>仅开放 W4A8 和 INT8。测试版尚未在 RTX 20 系显卡上实测。建议先预检，再用 352p、1 秒、12.5 fps 试跑。</span>
+ </aside>
  <div class="notice" id="notice" hidden></div>
  <div class="layout">
   <div class="card editor">
@@ -136,8 +139,8 @@
     <div class="row loraAdvice"><span class="sub" id="loraHint" role="status"></span><button type="button" class="link" id="applyLoraSteps" hidden>设为 6 步</button></div>
    </div>
    <div class="grid three">
-    <label>分辨率<select id="res"><option value="360p">352p</option><option>480p</option><option selected>540p</option><option>720p</option></select></label>
-    <label>时长<select id="seconds" aria-describedby="durationHint"><option value="5" selected>5 秒</option></select></label>
+    <label>分辨率<select id="res"><option value="360p" selected>352p</option><option>480p</option><option>540p</option><option>720p</option></select></label>
+    <label>时长<select id="seconds" aria-describedby="durationHint"><option value="1" selected>1 秒</option></select></label>
     <label>帧率<select id="fps"><option value="12.5">12.5 fps</option><option value="25">25 fps</option></select></label>
    </div>
    <p class="sub" id="durationHint" role="status" hidden></p>
@@ -193,7 +196,7 @@
     <p class="sub" id="refineGuide" hidden>先生成 12.5 fps 原片，自动送入第二步。确认画面后，再点「开始精修」。</p>
    </section>
    <div class="row toggles">
-    <label><input id="audio" type="checkbox" checked>生成音频</label>
+    <label><input id="audio" type="checkbox">生成音频</label>
     <label id="sparkToggle"><input id="spark" type="checkbox" checked>Spark 加速</label>
     <label id="previewOption" hidden><input id="animatedPreview" type="checkbox" autocomplete="off" aria-controls="previewSettings" disabled>动态预览</label>
    </div>
@@ -280,6 +283,24 @@
     </div>
     <p id="rtxNote" role="status" hidden></p>
    </section>
+   <section id="vovrBox" aria-label="VOVR 二倍超清" hidden>
+    <div class="row vovrTitle">
+     <div class="vovrMeta">
+      <strong>VOVR Studio <span>2×</span></strong>
+      <span id="vovrSize" class="mono" hidden></span>
+     </div>
+     <button type="button" id="vovrStart" aria-describedby="vovrNote" disabled>
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3h6v6M17 3l-6 6M9 17H3v-6M3 17l6-6"/></svg>
+      <span>一键超清</span>
+     </button>
+     <button type="button" id="vovrStop" hidden>停止超清</button>
+     <div id="vovrCompare" role="group" aria-label="切换超清前后画面" hidden>
+      <button type="button" id="vovrBefore" aria-controls="player">超清前</button>
+      <button type="button" id="vovrAfter" aria-controls="player">超清版</button>
+     </div>
+    </div>
+    <p id="vovrNote" role="status" aria-live="polite"></p>
+   </section>
    <section id="outputFolder" aria-label="视频输出目录" hidden>
     <div class="row">
      <button type="button" id="openOutput"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18"/></svg>打开输出文件夹</button>
@@ -339,7 +360,7 @@
    <div class="card" id="historyBox" hidden><div class="row"><h2>本地作品</h2><button class="link" id="latest">刷新列表</button></div><div id="history"></div><button type="button" class="link" id="moreHistory" hidden></button></div>
   </div>
  </div>
- <footer>TELA Studio · MAGI-2 Refiner <span>RTX 30 / 40 / 50 系列 &nbsp; · &nbsp; 不自动下载模型</span></footer>
+ <footer>TELA Studio · MAGI-2 · RTX 20 SM75 <span>计算能力 7.5 &nbsp; · &nbsp; 不自动下载模型</span></footer>
 </main>
 <dialog id="modelDialog" aria-labelledby="pathsTitle">
  <div class="libraryTop">
@@ -417,6 +438,6 @@
 </dialog>
 <div id="dropOverlay" hidden><span id="dropLabel"></span></div>
 <script src="/language.js?v=lang0101"></script>
-<script src="/en-service.js?v=moe0102a"></script><script src="/en-magi.js?v=frames50a"></script><script src="/en-page.js?v=moe0102a"></script>
-<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=moe0102a"></script></body></html>
+<script src="/en-service.js?v=sm75moe2"></script><script src="/en-magi.js?v=sm75moe2"></script><script src="/en-page.js?v=sm75moe2"></script>
+<script src="/library.js?v=sm75moe2"></script><script src="/workspace.js?v=sm75moe2"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=sm75moe2"></script><script src="/magi.js?v=sm75moe2"></script></body></html>
 

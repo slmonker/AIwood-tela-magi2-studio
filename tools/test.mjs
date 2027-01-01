@@ -7,7 +7,7 @@ import {beginProgress,progressEvent,readLines} from '../ui/progress.mjs';
 import {inferGeForce,magiGpuStatus} from '../ui/gpu.mjs';
 const p={model:'w4',mode:'t2v',res:'540p',aspect:'16:9',prompt:'测试',steps:16,seed:42,seconds:5,fps:12.5,vram:12,ram:32,audio:true,spark:true};
 const f={index:'model.safetensors.index.json',encoder:'qwen.safetensors',tokenizer:'text_encoder',turbo:'turbo',stats:'stats',image:'first.png',ear:'ear.tmap',wan:'wan.tmap',prompt:'prompt.txt',output:'clip.mp4'};
-const gpu={available:true,totalMB:32768,freeMB:29000,utilization:1,computeCap:12};
+const gpu={available:true,totalMB:32768,freeMB:29000,utilization:1,computeCap:7.5};
 const resourceReason=(...args)=>resourcePlan(...args).reason;
 const auto=normalize({...p,vram:'auto',ram:'auto'});
 test('memory diagnostics distinguish shortage, decode need, low-memory tiles, and CUDA failures',()=>{
@@ -257,10 +257,10 @@ test('manual budgets use positive integer GiB up to the actual free amount',()=>
   }
 });
 test('GPU generations and masked CPU checks respect queue and activity',()=>{
-  for(const cap of [8.6,8.9,12]){
+  for(const cap of [7.5]){
     assert.equal(resourceReason({...gpu,computeCap:cap,freeMB:3072},9,null,auto),'');
   }
-  for(const cap of [7.5,8.0,9.0,null]){
+  for(const cap of [6.1,8.0,8.6,8.9,9.0,12,null]){
     const other={...gpu,computeCap:cap,freeMB:50};
     assert.ok(resourceReason({...gpu,computeCap:cap},96,0,auto));
     assert.equal(resourcePlan(other,.25,0,p,null,true).reason,'');
@@ -281,35 +281,35 @@ test('old-driver query retries without compute_cap and never assumes a 50-series
   const run=async(exe,args)=>{
     assert.equal(exe,'nvidia-smi');
     if(args[0].includes('compute_cap'))throw new Error('unsupported field');
-    const row=device(0,'NVIDIA GeForce RTX 3060',8.6,12288);
+    const row=device(0,'NVIDIA GeForce RTX 2060',7.5,12288);
     row[4]='515.00';
     return {stdout:row.slice(0,-1).join(', ')};
   };
   const card=await magiGpuStatus(run,{TELA_FORCE_COMPUTE_CAP:'12'});
-  assert.equal(card.computeCap,8.6);
+  assert.equal(card.computeCap,7.5);
   assert.equal(card.temperatureC,null);
   assert.ok(card.inferred&&card.driverHint);
   assert.equal(resourceReason(card,24,0,auto),'');
   assert.equal((await magiGpuStatus(async()=>{throw Error()},{})).available,false);
 });
 test('multi-GPU parsing keeps each row intact and pins the selected device by UUID',async()=>{
-  const rows=[device(0,'RTX 2080 Ti',7.5,11000),device(1,'RTX 4060',8.9,8192),
+  const rows=[device(0,'RTX 2080 Ti',7.5,11000,9440,75),device(1,'RTX 4060',8.9,8192),
     device(2,'RTX 3090',8.6,24576,10934,75)];
   const probe=env=>magiGpuStatus(async()=>({stdout:rows.map(line=>line.join(', ')).join('\r\n')}),env);
   const card=await probe({});
   assert.equal(card.count,3);
-  assert.equal(card.name,'RTX 3090');
-  assert.equal(card.freeMB,10934);
-  assert.equal(card.deviceUUID,rows[2][1]);
+  assert.equal(card.name,'RTX 2080 Ti');
+  assert.equal(card.freeMB,9440);
+  assert.equal(card.deviceUUID,rows[0][1]);
   assert.ok(!JSON.stringify(card).includes(card.deviceUUID));
   assert.match(resourceReason(card,48,0,auto),/显卡正在使用/);
   const other=await probe({CUDA_VISIBLE_DEVICES:rows[1][1]});
   assert.equal(other.name,'RTX 4060');
   assert.equal((await probe({CUDA_VISIBLE_DEVICES:'1,0',CUDA_DEVICE_ORDER:'PCI_BUS_ID'})).index,1);
-  assert.match(resourceReason(await probe({CUDA_VISIBLE_DEVICES:rows[0][1]}),20,0,auto),/不支持 RTX 20/);
+  assert.match(resourceReason(other,20,0,auto),/SM75/);
   for(const mask of ['1','-1','','GPU-0000000','GPU-00000004'])assert.equal((await probe({CUDA_VISIBLE_DEVICES:mask})).available,false);
   rows.splice(2,1);
-  assert.equal((await probe({})).index,1);
+  assert.equal((await probe({})).index,0);
 });
 
 test('explain Auto shortage after reserving desktop space',()=>{

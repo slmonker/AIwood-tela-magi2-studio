@@ -1,168 +1,30 @@
-# AIwood · Tela MAGI-2 Studio
+# AIwood · Tela MAGI-2 Studio　RTX 20 系测试版
 
-**简体中文** · [English](README.en.md)　｜　[使用说明](使用说明.md) · [首次测试](先读我-测试步骤.txt) · [模型选择](使用说明.md#主模型格式与社区版本) · [许可](LICENSE)
+[English](README.en.md) · Windows x64 · CUDA 12.8 · SM75
 
-在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
+**这版只开放 W4A8 和 INT8 主模型。** 原生引擎针对计算能力 7.5 编译。尚未在 RTX 20 系显卡上跑完整模型，预检通过也可能在采样或解码时出现显存不足或算子报错。本版未提供 RTX 2× 补帧、精修、FITQ、FP8 或 NVFP4。
 
-**2027.01.02 更新**　[专家分块与显存估算](#专家分块) · [首尾帧与多图参考](#首尾帧与多图参考)
+## Test 2 更新
 
-**[下载 Windows x64 普通版 · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+在「采样与内存设置 → 专家分块」中，可以保留自动，也可手动限制每批处理的行数。建议 20 系显卡先用自动完成短片测试。确认显存有余量后，从 2048 行开始试。任务较小或显存紧张时，引擎可能降低实际行数，请核对运行日志。
 
-**模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
+以 1024 行为基准，2048、4096、8192 行预计分别增加约 58–90、174–270、407–631 MiB 专家工作区显存。实际显存峰值和速度还取决于模型、输入和缓存。以上是工作区估算，尚无 20 系实测加速数据。
 
-请另备 **MAGI-2 权重和运行环境**。普通版包含编译好的引擎，不含 VOVR 超清组件。解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
+## 第一次使用
 
-感谢 [Sfumato AI 的 Tela 团队](https://github.com/sfumato-ai/tela) 提供原生推理引擎与 MAGI-2 支持。本项目是独立社区版本，保留 Tela 的 **[Business Source License 1.1](LICENSE)** 和[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)。
+1. 把压缩包完整解压到新的可写目录，例如 `D:\AI\MAGI2-20`。保留原版目录，模型可共用。双击 **启动工作台.cmd**，打开 [本地工作台](http://127.0.0.1:3075/)。顶部可切换中英文。
+2. 准备 Node.js 18+、64 位 Python 3.11+、FFmpeg、FFprobe、NVIDIA 驱动和 CUDA 12 运行库。缺少运行库可查看 `可选-补齐CUDA12运行库.cmd`。包内没有 MAGI-2 权重、通用运行环境或样片。
+3. 在 **模型目录** 连接主模型、Qwen3.5 27B 文字编码器、Tokenizer 和 Turbo VAE，然后保存。已有模型可以直接选原路径。下载 [W4A8 分片版](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) 时，将 `w4a8_sharded` 内 41 个分片与 `model.safetensors.index.json` 放在同一目录。
+4. 首测用 **W4A8、文生视频、352p、1 秒、12.5 fps，显存和内存自动**。关闭音频和实时预览，先做模型预检，再输入一句提示词，例如“阳光照在窗边的一盆绿植上，叶片轻轻摇动。”点击生成，确认输出的 MP4 可播放。空闲显存不足时先关闭其他占用显存的程序。
+5. 首条成功后再逐项增加时长、开启音频或尝试图生视频。首尾帧在图生模式选择。参考生视频界面最多接收 50 张图，实际容量受显存与内存限制。音频需要 EAR VAE 和统计文件，独立参考音频还要在对应 Python 中安装 NumPy、PyTorch 和 safetensors。
 
-## AI 生成演示
+## 可选功能
 
-点击封面即可在线播放。人物与场景均为 AI 合成，四条样片只在 GitHub 展示，未打入 Windows 整合包。
+- 双盘读取请在“管理缓存”选择另一块物理硬盘。分批建立缓存后再开双盘，保留原模型。同一块盘的两个分区共享读盘带宽。
+- 这份轻量测试包不含 VOVR 权重与运行环境。已有完整离线版时，可将其整个 `VOVR` 目录复制到本版根目录，与 `bin` 同级，重启后检查“一键超清”。该组件使用独立运行环境，需要兼容 CUDA 13 的驱动。请先验证生成，再单独测放大。
+- 反馈问题时请说明显卡型号、显存、驱动、选用的模型、分辨率、时长和失败阶段，并附工作台日志中首条错误附近的内容。分享前可遮掉个人路径和提示词。
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=flight-deck"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/flight-deck.jpg" alt="从甲板上的倒影，到战机穿过云层。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=flight-deck"><strong>▶ 云海起飞</strong></a><br>
-      长视频 · 40 秒 · 640 × 352
-    </td>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=lunch-break"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/lunch-break.jpg" alt="工地边的两份盒饭，镜头从双人同框转到面部特写。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=lunch-break"><strong>▶ 农民工夫妻 · 午饭时间</strong></a><br>
-      参考生视频 · 10 秒 · 1280 × 720
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=deck-launch"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/deck-launch.jpg" alt="从战机侧面切到甲板尽头，捕捉离舰瞬间。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=deck-launch"><strong>▶ 离舰瞬间</strong></a><br>
-      文生视频 · 10 秒 · 896 × 512
-    </td>
-    <td width="50%" valign="top">
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=close-combat"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/close-combat.jpg" alt="阳光透过木窗，两名女子近身交手。画面经 VOVR 2× 放大。" width="480"></a><br>
-      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=close-combat"><strong>▶ 近身交锋</strong></a><br>
-      文生视频 · VOVR 2× · 10 秒 · 1792 × 1024
-    </td>
-  </tr>
-</table>
+感谢 [Sfumato AI / Tela](https://github.com/sfumato-ai/tela) 原项目。社区修改版保留 [Business Source License 1.1](LICENSE) 和 [第三方声明](licenses/THIRD_PARTY_NOTICES.txt)。本版适配源码差异见 [SM75 补丁](tools/tela-next-sm75.patch)。
 
-## 专家分块
 
-在 **采样与内存设置 → 专家分块** 中，默认的「自动」沿用原有策略。手动值限制每批专家计算处理的最大行数。先试 2048 行，显存有余量再逐档提高。分块越大，工作区通常需要越多显存，实际速度取决于任务和硬件。
-
-| 每批行数上限 | 相对 1024 行预计多用的工作区显存 |
-| ---: | ---: |
-| 1024 | 基准 |
-| 2048 | 58–90 MiB |
-| 4096 | 174–270 MiB |
-| 8192 | 407–631 MiB |
-
-运行日志会显示请求值和实际值。显存余量不足或任务行数较少时，实际值可能更低。表中只估算专家工作区，整机显存峰值还受权重缓存、分辨率和帧数影响。FITQ 独立流程不提供这项设置。
-
-## 首尾帧与多图参考
-
-- **图生视频** 左侧选择首帧，右侧可选尾帧。也可以同时拖入两张图片，点击中间的交换按钮调整顺序。首尾图会送入模型引导起止画面，解码结果可能与输入图片略有差异。
-- **参考生成** 支持 W4A8、INT8 等模型最多 50 张图片，可配 1 段视频和 1 段独立音频。点击标签插入 @图片1 至 @图片50。实际可用数量还受显存、内存和视频规格影响，建议先用少量图片预检。
-- QTIP、E8P 旧格式仅支持单首帧，最多 4 张参考图片。FITQ 1.35 仅支持文生视频。切换模型后以界面计数为准。
-
-## 第一次出片
-
-<details>
-<summary>验证 ZIP 的 SHA-256（可选）</summary>
-
-在下载目录打开 PowerShell，运行以下命令。结果应与下方数值一致，大小写不限。
-
-```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102.zip).Hash
-```
-
-`bc4c26f0bb9b418489e532175388dcad7557be6ad46b96857e3f631a36c1cd2c`
-
-</details>
-
-**运行环境**　Windows x64、GeForce RTX 30 / 40 / 50 系列、匹配的 NVIDIA 驱动、CUDA 12 运行库、Node.js 18+、64 位 Python 3.11+、FFmpeg 和 FFprobe。请自备兼容模型权重。Refiner、FITQ 和 RTX 补帧另有依赖，详见[使用说明](使用说明.md)。
-
-1. 将 Windows 整合包完整解压到可写的新目录。双击 **`启动工作台.cmd`**。浏览器会打开 [本机工作台](http://127.0.0.1:3098/)。如果 3098 端口被旧版占用，请先正常退出旧版。
-2. 打开 **模型目录**，选择 MAGI-2 主模型、Qwen3.5 27B 文本编码器、分词器和 Turbo VAE，再点 **保存到本机**。开启声音时还需要 EAR VAE 和音频统计文件。
-3. 首次建议选择文生视频、352p、1 秒、12.5 fps，内存与显存保持自动。点击 **模型预检**，通过后再实际生成一条短片。预检只检查文件结构和运行参数。
-4. 用页面顶部的 **语言 / Language** 切换界面。浏览器会在同一地址保留最近一次草稿。共享电脑上请在离开前清空草稿。
-
-## 两块硬盘如何一起读
-
-在 **双盘加速** 中选择目标盘和缓存比例，按页面提示分批复制部分权重。完成后开启 **双盘并行读取**，从任务日志核对两块盘的读取量。请保留原始模型。
-
-两块**独立物理硬盘**可以同时提供不同批次的数据，减少 GPU 等待下一批权重的时间。同一硬盘划出的两个盘符共用读写带宽。如果主要耗时已经在 GPU 计算上，双盘带来的提升会变小。
-
-| 输出时长 | 单盘耗时 | 双盘耗时 | 节省时间 |
-| --- | ---: | ---: | ---: |
-| 5 秒 | 13 分 19.89 秒 | 11 分 05.46 秒 | 16.8% |
-| 10 秒 | 17 分 27.83 秒 | 15 分 11.04 秒 | 13.1% |
-
-同一台 RTX 5090 D，W4A8，480p，12.5 fps，16 步。从提交到生成完成计时。以上是两组本机实测，其他硬件、缓存状态和视频长度的结果会不同。
-
-## 长视频与预览
-
-- **分段提示词**　自动分窗或手动分窗下，点击「一键分段」可按换行或句子边界插入 ` || `。例如 `清晨，镜头沿山路前行 || 转过山口，湖面进入画面`。只有实际分成多窗时才会按窗口使用，分隔符不指定秒数。
-- **动态预览**　生成前开启。多窗采样时可切换「当前窗口」与「拼接预览」。本版校正了 48 通道粗略预览的颜色，早期画面仍会模糊，以最终解码为准。
-- **长片保存**　分窗模式最长可设置 120 秒。当前分窗任务没有采样断点，建议先用短片确认声音与保存路径。本版修复了 EAR 共享权重触发的音频读取错误。
-- **画幅与后期**　提供 16:9、9:16、1:1、4:3、3:4、21:9。原片精修需要在生成前开启 Refiner。RTX 2× 补帧适用于受支持的 RTX 40 / 50 系列配置。
-
-## 模型选择
-
-| MAGI-2 权重格式 | 双盘 | 功能范围 |
-| --- | :---: | --- |
-| W4A8、INT8、INT4C ConvRot、W3A8、标准 NVFP4、FP8 E4M3 | ✓ | 可分窗。单窗可选 Taylor 缓存或断点续跑 |
-| EXL3 2 / 3 / 4 位及混合、BF16 / FP16 / FP32、兼容的单文件 MAGI-2 v3 GGUF | ✓ | 可分窗。EXL3 和 GGUF 只做过结构测试，请先试短片 |
-| QTIP 2 位、QTIP 1.5 / 2 位混合、E8P 2 位 | ✓ | 单窗，支持图生、参考与精修 |
-| FITQ 1.35 bpw | ✓ | 实验性文生视频，需 CUDA 版 PyTorch |
-
-工作台按模型展示可用功能。Taylor 和断点续跑不能同时启用。请勿把浏览器草稿当作推理断点。
-
-## MAGI-2 W4A8
-
-在 [Alissonerdx 的魔搭模型库](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) 下载整个 `w4a8_sharded` 文件夹。将 41 个权重分片与 `model.safetensors.index.json` 放在同一目录，例如 `D:\AI\models\w4a8_sharded\`。在工作台的 **模型目录** 中选择该目录，保存后选 **W4A8**，点击 **模型预检**。已有同一套分片时直接选择原目录即可。
-
-## VOVR
-
-**[魔搭下载 VOVR 权重](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)**　·　[夸克网盘备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[SHA-256 校验清单](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
-
-- **VOVR 离线版 R2** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
-- **本页的 141.6 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
-
-**工作台放置位置**　找到 `启动工作台.cmd` 所在的文件夹，将下载的 `.safetensors` 文件直接放入它下面的 `VOVR\models\`。魔搭和网盘按 ComfyUI 分类存放文件，复制到工作台时只取文件本身，跳过 `diffusion_models`、`vae`、`clip_vision` 等子目录。盘符可以自选，文件名保持不变。
-
-| 逐个下载 | 用途 | 大小 |
-| --- | --- | ---: |
-| [`vovr_dit_g02_2k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/diffusion_models/VOVR/vovr_dit_g02_2k_ema.safetensors) | VOVR-Fast 主模型 | 5.82 GB |
-| [`tae_bi_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/tae_bi_ema.safetensors) | 图像编码器 | 83 MB |
-| [`dinov2_vitb14.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/clip_vision/VOVR/dinov2_vitb14.safetensors) | 视觉特征提取 | 346 MB |
-| [`lrdec_4k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/lrdec_4k_ema.safetensors) | 2× 超清解码器 | 110 MB |
-| [`fcvae_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/fcvae_ema.safetensors) | 备用解码器，2× 模式可省略 | 507 MB |
-
-```text
-AIwood-MAGI2-VOVR/
-├── 启动工作台.cmd
-└── VOVR/
-    └── models/
-        ├── vovr_dit_g02_2k_ema.safetensors
-        ├── tae_bi_ema.safetensors
-        ├── dinov2_vitb14.safetensors
-        ├── lrdec_4k_ema.safetensors
-        └── fcvae_ema.safetensors
-```
-
-**使用 2× 超清**　重启工作台，从「本地作品」选择一条成片，在播放器下方点击 **VOVR Studio 2× → 一键超清**。工作台会先确认生成、精修和补帧进程已退出，再检查可用显存。超清版宽高各翻倍，保留原声和帧率，以 `_vovr2x.mp4` 结尾，和原片保存在同一目录。
-
-感谢 [PolyU-VCLab 的 VOVR 团队](https://github.com/PolyU-VCLab/VOVR) 和 [Meta DINOv2 团队](https://github.com/facebookresearch/dinov2)。
-
-<details>
-<summary>从源码重建专家分块功能</summary>
-
-按[使用说明](使用说明.md)分别准备两套引擎的源码并应用原有补丁。最后为 `tela-next.exe` 应用 [tela-next-expert-chunk.patch](tools/tela-next-expert-chunk.patch)，为 `tela.exe` 应用 [tela-compat-expert-chunk.patch](tools/tela-compat-expert-chunk.patch)。对应的 CPU 测试位于 [next](tools/tela-next-expert-chunk-test.cpp) 和 [compat](tools/tela-compat-expert-chunk-test.cpp)。普通版 ZIP 已带两个编译好的引擎。
-
-</details>
-
-## 致谢与分发
-
-- 感谢 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的维护者和贡献者。AIwood 版增加了双盘缓存管理、显存调度、双语创作页、分窗进度和预览等功能，原项目及各自作者保留相应权利。
-- 感谢 [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 提供的 Wan2.2 预览色彩参数。精修组件的来源见 [Refiner 说明](licenses/Refiner.md)。
-- 请保留 [Tela 许可](licenses/LICENSE)、[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)、[MAGI 模型许可](licenses/MAGI-LICENSE.txt) 和 [署名文件](licenses/NOTICE)。Windows 整合包不含模型权重、个人设置、用户提示词、上传素材或生成视频。
+[专家分块补丁](tools/tela-next-expert-chunk.patch) · [CPU 测试](tools/tela-next-expert-chunk-test.cpp)

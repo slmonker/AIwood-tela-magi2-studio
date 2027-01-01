@@ -96,6 +96,21 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
 #rtxStart,#rtxCompare button[aria-pressed=true]{color:#ffb794;border-color:#614439;background:#2a211f;font-weight:600}
 #rtxStart:hover:enabled,#rtxCompare button:hover:enabled{background:#3a2923;border-color:var(--orange)}
 #history button[aria-pressed=true]{color:var(--orange);background:#2a211f}
+#vovrBox{margin-top:12px;padding:13px 14px;border:1px solid var(--line);border-radius:11px;background:var(--field);font-size:13px}
+.vovrTitle,.vovrMeta,#vovrCompare{flex-wrap:wrap;gap:8px}
+.vovrMeta,#vovrCompare,#vovrStart,.vovrMeta strong{display:flex;align-items:center}
+.vovrMeta{min-width:0;gap:7px 12px}
+.vovrMeta strong{font-size:14px;font-weight:620;gap:7px}
+.vovrMeta strong span{font:600 12px/1.3 Consolas,monospace;color:var(--good);padding:1px 5px;border-radius:5px;border:1px solid #305047;background:#172825}
+#vovrSize{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+#vovrBox button{font-size:13px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+#vovrStart{gap:7px;font-weight:650;background:var(--orange);color:#21140e;border-color:var(--orange)}
+#vovrStart:hover:enabled{background:#ffa37c;border-color:#ffa37c}
+#vovrStop{color:#ffad98}
+#vovrCompare button[aria-pressed=true]{color:#ffb794;border-color:#614439;background:#2a211f;font-weight:600}
+#vovrCompare button:hover:enabled,#vovrStop:hover:enabled{border-color:var(--orange);background:#3a2923}
+#vovrNote{margin:7px 0 0;line-height:1.65;overflow-wrap:anywhere}
+@media(max-width:560px){.vovrMeta{align-items:flex-start;flex-direction:column;gap:4px}#vovrBox button{padding:7px 9px}}
 #outputFolder{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;font-size:13px;min-width:0}
 #outputFolder .row,.outputActions{flex-wrap:wrap;gap:8px}
 #openOutput{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:#ffb794;border:1px solid #614439;background:#2a211f}
@@ -317,3 +332,7 @@ body:has(#transferDialog[open]){overflow:hidden}
   #transferSpace div{display:flex;align-items:baseline;justify-content:space-between;gap:7px}
   #transferSpace strong{margin:0}
 }
+
+.sm75Banner{display:flex;flex-wrap:wrap;align-items:center;column-gap:13px;row-gap:5px;padding:12px 15px;border:1px solid #49403c;border-radius:12px;background:#211e1e;color:#ddd8d4;font-size:13px;line-height:1.6;margin-bottom:16px}
+.sm75Banner strong{flex:none;letter-spacing:.25px;color:#ffac83;font-size:13px}
+.sm75Banner span{flex:1 1 430px}

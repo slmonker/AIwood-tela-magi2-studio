@@ -1,3 +1,4 @@
+import {edition} from '../ui/edition.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -46,7 +47,7 @@ test('RTX: only Studio MP4s in the active directory, including refined clips, on
 });
 test('2x progress, unchanged duration and audio, no optional setting implicitly starts RTX',()=>{
   assert.equal(wantsRtx({}),false);
-  assert.equal(wantsRtx({rtx:true}),true);
+  assert.throws(()=>wantsRtx({rtx:true}),/不支持 NVIDIA RTX/);
   assert.throws(()=>wantsRtx({rtx:'false'}));
   const stats={frame:0,cuts:0,total:0};
   assert.equal(parseRtxProgress('[rtx] frame=5 total=10 cuts=1 fps=25',stats),true);
@@ -64,10 +65,17 @@ test('2x progress, unchanged duration and audio, no optional setting implicitly 
 
 // This test only uses the local Python and FFmpeg explicitly opted into by the
 // developer. The synthetic worker never enters the real NVIDIA GPU session.
-test('manual queue, real ffmpeg, source retention, cancel, guard and progress (CPU)',{
-  skip:!process.env.TELA_TEST_RTX_CPU,timeout:30000
+test('enabled builds use the manual queue, SM75 rejects all frame interpolation requests (CPU)',{
+  skip:edition.interpolation&&!process.env.TELA_TEST_RTX_CPU,timeout:30000
 },async t=>{
   const root=tempStudio(t),outputs=outputStore(root);
+  if(!edition.interpolation){
+    const api=createStudio({root,config:{},outputs,log:()=>{},gpuStatus:async()=>assert.fail('unexpected GPU probe')});
+    for(const args of [{url:'/files/'+source},{action:'probe',url:'/files/'+source}])
+      await assert.rejects(api.rtx(args),/不支持 NVIDIA RTX/);
+    await assert.rejects(api.start({rtx:true},false),/不支持 NVIDIA RTX/);
+    assert.ok(!api.busy());return;
+  }
   const dest=outputs.target(),file=path.join(dest.dir,source);
   const runtime=resolveRuntime(root,{});
   assert.ok(runtime.rtxPython&&runtime.ffmpeg&&runtime.ffprobe);

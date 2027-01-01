@@ -1,3 +1,4 @@
+import {edition} from '../ui/edition.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
@@ -207,7 +208,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
     'decoder.conv_in.conv.bias':[1],'decoder.conv_out.conv.bias':[1]});
   files.set(join('paths.local.json'),Buffer.from(JSON.stringify({selected})));
   files.set(join(selected.tokenizer),Buffer.from('{}'));
-  for(const name of ['tela.exe','tela-next.exe','tela-check.exe','ffmpeg.exe','cudart64_12.dll','cublasLt64_12.dll'])
+  for(const name of ['tela-next.exe','tela-check.exe','ffmpeg.exe','cudart64_12.dll','cublasLt64_12.dll'])
     files.set(join('bin',name),Buffer.alloc(1));
   const folders=new Set([join('cache'),bin]);
   files.set(join('bin','python.exe'),Buffer.alloc(1));
@@ -247,14 +248,14 @@ test('simulated studio preflight, render, completion, process failure and cancel
     const selected=join('我的成片','分镜 2');
     const folder=()=>({dir:selected,url:name=>'/files/'+name+'?folder=test'});
     const outputs={view:()=>({path:selected}),target:folder,writable:folder};
-    let gpu={available:true,utilization:0,freeMB:500,computeCap:7.5};
+    let gpu={available:true,utilization:0,freeMB:500,computeCap:8.6};
     const studio=createStudio({root,config:{},outputs,gpuStatus:async()=>gpu,
       occupied:()=>false,log:(source,text)=>logs.push(text)});
     const p={...base,model:'i8',animatedPreview:true,previewStep:3};
     assert.equal((await studio.status()).previewVersion,1);
-    assert.match((await studio.status()).guard,/不支持 RTX 20/);
+    assert.match((await studio.status()).guard,/SM75/);
     assert.equal((await studio.status()).checkGuard,'');
-    await assert.rejects(studio.start(p,false),/不支持 RTX 20/);
+    await assert.rejects(studio.start(p,false),/SM75/);
     assert.equal(children.length,0);
     const dry=await studio.start(p,true);
     assert.equal(dry.previewStep,0);
@@ -273,7 +274,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
     await tick();
     assert.equal(dry.state,'checked');
     assert.equal(dry.preview,undefined);
-    gpu={...gpu,computeCap:8.6,freeMB:30000};
+    gpu={...gpu,computeCap:7.5,freeMB:30000};
     Object.defineProperty(gpu,'deviceUUID',{value:'GPU-11223344-1234-1234-1234-123456789abc'});
     for(const outcome of ['done','error','cancelled','disabled']){
       const on=outcome!=='disabled';
@@ -288,7 +289,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
       assert.equal(proc.env[key],on?'3':undefined);
       assert.equal(proc.env[reserveKey],undefined);
       if(outcome==='done'){
-        assert.match(j.budgetLine,/显存权重上限 12 GiB（手动）/);
+        assert.match(j.budgetLine,/显存总预算 12 GiB（手动）/);
         const before=j.lines.length;
         const logged=logs.length;
         proc.stdout.write(cacheThresholds+'\n'+cacheAction('spill',2870,4096,48)+'\n');
@@ -334,7 +335,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
           encoded:'文字和素材编码完成',workspace:'计算工作区已预分配',
           mapped:'主模型显存已映射',uploaded:'权重已上传',pinned:'锁页缓存已建立',
           reuse:'复用已注册的锁页缓存',pinlimit:'新增锁页内存受限，剩余权重分批读取',
-          trim:'回退部分缓存',retry:'降低权重预算重试',ready:'准备采样'
+          trim:'回退部分缓存',retry:'调整计算分块或权重缓存',ready:'准备采样'
         })){
           const line=vramLine(phase);
           proc.stderr.write(line.slice(0,17));
@@ -387,7 +388,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
       assert.equal(child.env.CUDA_VISIBLE_DEVICES,gpu.deviceUUID);
       return {job,child,before};
     }
-    // A mixed install must never silently ignore a manual expert chunk.
+    await assert.rejects(studio.start({...requestAuto,expertChunk:2048},false),/不支持手动专家分块/);
     const pe=Buffer.alloc(145000);
     pe.write('MZ');pe.writeUInt32LE(128,60);pe.write('PE',128);
     pe.writeUInt16LE(1,134);pe.writeUInt16LE(240,148);
@@ -395,10 +396,7 @@ test('simulated studio preflight, render, completion, process failure and cancel
     pe.write(expertKey,4096+128*1024-8); // Marker straddles the read boundary.
     files.set(join('bin','tela-next.exe'),pe);
     assert.deepEqual((await studio.status()).expertChunkEngines,{upstream:true,compat:false});
-    await assert.rejects(studio.start({...p,expertChunk:2048},false),/不支持手动专家分块/);
-    files.set(join('bin','tela.exe'),pe);
-    assert.deepEqual((await studio.status()).expertChunkEngines,{upstream:true,compat:true});
-    for(const engine of ['compat','upstream']){
+    for(const engine of ['upstream']){
       const {job,child}=await launch({engine,expertChunk:4096,vram:16});
       assert.equal(child.env[expertKey],'4096');
       assert.equal(job.expertChunk,4096);
@@ -411,68 +409,18 @@ test('simulated studio preflight, render, completion, process failure and cancel
       studio.cancel(job.id);
       await tick();
     }
-    for(const [symptom,finish] of [[gpuOOM,'done'],[cudaOOM,'error'],[gpuOOM,'cancelled'],['magi2: sampling VRAM insufficient during weight placement.\n','done']]){
+    // The SM75 executable has no legacy entry point or legacy retry mode.
+    await assert.rejects(studio.start({...requestAuto,engine:'compat'},false),/SM75/);
+    await assert.rejects(studio.start({...requestAuto,model:'qtip2'},false),/W4A8/);
+    for(const marker of ['no kernel image is available for execution on the device','CUDA_ERROR_NO_BINARY_FOR_GPU']){
       const {job,child,before}=await launch();
-      child.stderr.write(symptom);
-      // Cache messages cannot clear a genuine allocation error or supply
-      // a second failure signal from arbitrary text appended to telemetry.
-      child.stderr.write(cacheAction('hold')+'\n'+cacheAction('stop')+' permission denied\n');
+      assert.equal(child.exe,join('bin',edition.binary));
+      assert.equal(job.engine,'upstream');
+      child.stderr.write(marker+'\n'+cudaOOM);
+      child.emit('close',1);await tick();
       assert.equal(children.length,before+1);
-      child.emit('close',1);
-      await tick();
-      const next=children.at(-1);
-      assert.equal(children.length,before+2,job.stage);
-      assert.notEqual(child,next);
-      assert.equal(next.env[retryKey],'1');
-      for(const field of ['CUDA_VISIBLE_DEVICES','TELA_OUTPUT_DIR',key,reserveKey])
-        assert.equal(next.env[field],child.env[field],field);
-      assert.equal(next.env.CUDA_VISIBLE_DEVICES,gpu.deviceUUID);
-      const args=[...child.args],idx=args.indexOf('--vram-budget')+1;
-      assert(idx>0);
-      assert.notEqual(args[idx],next.args[idx]);
-      args[idx]=next.args[idx];
-      assert.deepEqual(next.args,args);
-      assert.equal(job.progress.completed,0);
-      assert.match(job.retryHint,/重试 1\/1/);
-      assert.equal((await studio.status()).job.id,job.id);
-      if(finish==='done'){
-        files.set(outputOf(next),Buffer.alloc(256));
-        next.emit('close',0);
-      }else if(finish==='cancelled')studio.cancel(job.id);
-      else{next.stderr.write(cudaOOM);next.emit('close',1)}
-      await tick();
-      assert.equal(children.length,before+2,'no third attempt');
-      assert.equal(job.state,finish);
-      assert.equal(studio.busy(),false);
-    }
-    for(const name of ['manual','cancel','cancel-on-exit','gpu-changed','completed-step','output','samples','stdout','other-error','signal','zero','disk']){
-      const opts=name==='manual'?{vram:12}:name==='samples'?{refiner:true,fps:12.5}:{};
-      const {job,child,before}=await launch(opts);
-      const previousGPU=gpu;
-      if(name==='gpu-changed'){
-        gpu={...gpu};
-        Object.defineProperty(gpu,'deviceUUID',{value:'GPU-99887766-1234-1234-1234-123456789abc'});
-      }
-      if(name==='completed-step')child.stderr.write('@TELA_PROGRESS step 1 6 40 40\n');
-      if(name==='output'||name==='zero')files.set(outputOf(child),Buffer.alloc(256));
-      if(name==='samples'){
-        const id=child.env.TELA_MAGI2_REFINER_JOB;
-        assert(id);
-        files.set(join('cache','refine-'+id,'samples.safetensors'),Buffer.alloc(256));
-      }
-      if(name==='stdout')child.stdout.write(cudaOOM);
-      else if(name==='other-error')child.stderr.write('invalid checkpoint format\n'+cacheAction('rebalance')+'\n'+cacheAction('spill')+' CUDA out of memory\n');
-      else child.stderr.write(cudaOOM);
-      if(name==='disk')child.stderr.write('[magi2.decode] tile_px=192\nError writing output: No space left on device\n');
-      if(name==='cancel')studio.cancel(job.id);
-      else child.emit('close',name==='signal'?null:name==='zero'?0:1);
-      if(name==='cancel-on-exit')studio.cancel(job.id);
-      await tick();
-      gpu=previousGPU;
-      assert.equal(children.length,before+1,'unexpected retry: '+name);
-      assert.equal(job.state,name==='zero'?'done':name.startsWith('cancel')?'cancelled':'error',name);
-      assert.equal(studio.busy(),false);
-      if(name==='completed-step')assert.equal(job.progress.completed,1);
+      assert.equal(job.state,'error');
+      assert.match(job.stage,/SM75/);
     }
     // Upstream must retain the same binary, sampler, Taylor cache, geometry,
     // preview, model and seed. Only the resident GPU weight budget changes.
@@ -546,81 +494,17 @@ test('simulated studio preflight, render, completion, process failure and cancel
     const ready=await studio.status();
     assert.equal(ready.autoBudget.vram,7);
     assert.equal(ready.previewBudget.vram,6);
-    const first=await studio.start({...p,refiner:true,vram:'auto',fps:12.5},false);
-    await tick();
-    const engine=children.at(-1);
-    const src=engine.args[engine.args.indexOf('-o')+1];
-    const id=engine.env.TELA_MAGI2_REFINER_JOB;
-    assert.equal(engine.env.CUDA_VISIBLE_DEVICES,gpu.deviceUUID);
-    assert.equal(id,first.id.replaceAll('-',''));
-    assert.equal(engine.args[engine.args.indexOf('--vram-budget')+1],'6gb');
-    assert.equal(engine.env[reserveKey],'1280');
-    assert.match(first.budgetLine,/目标预留 1280 MiB/);
-    engine.stderr.write('[magi2.auto] reserve_mib=1280 free_mib=7777 workspace_mib=1200 weight_budget_mib=5297\n');
-    assert.match(first.lines.at(-1),/^自动 .*预留 1280 MiB.*权重预算 5297 MiB/);
-    engine.stderr.write(vramLine('ready',1433,5144,18245)+'\n');
-    assert.equal(first.lines.at(-1),'准备采样 · 空闲显存 1433 MiB · 显存权重 5144 MiB · 锁页内存 18245 MiB');
-    engine.stderr.write('[magi2.memory] vram_mib=5144 pinned_mib=18245 streamed_mib=9000\n');
-    assert.deepEqual(first.progress.weights,{vram:5144,pinned:18245,streamed:9000});
-    const latent=join('cache','refine-'+id,'samples.safetensors');
-    files.set(src,Buffer.alloc(400));
-    files.set(latent,Buffer.alloc(420));
-    engine.emit('close',0);
-    await tick();
-    assert.equal(first.state,'done',first.stage);
-    assert.equal(first.sourceId,id);
-    const status=await studio.status();
-    assert.equal(status.refinerBudgetVersion,1);
-    assert.equal(status.refiner.sources[0].id,id);
-    const request={action:'refine',source:id,precision:'INT8',noise:220,scale:'trained'};
-    gpu.computeCap=7.5;
-    const check=await studio.secondStep({...request,action:'check'});
-    await tick();
-    const cpu=children.at(-1);
-    assert.ok(cpu.args.includes('check'));
-    assert.equal(cpu.env.CUDA_VISIBLE_DEVICES,'-1');
-    assert.equal(cpu.env.TELA_REFINER_VRAM_GIB,undefined);
-    assert.equal(cpu.env.TELA_REFINER_RESERVE_MIB,undefined);
-    cpu.emit('close',0);
-    await tick();
-    assert.equal(check.state,'checked',check.stage);
-    for(const [cap,vram,util] of [[7.5,2,0],[8.6,9,0],[8.9,3,35]]){
-      gpu.computeCap=cap;gpu.utilization=util;
-      const before=children.length;
-      const refused=await studio.secondStep({...request,vram});
-      await tick();
-      assert.equal(refused.state,'error');
-      assert.equal(children.length,before);
-    }
-    gpu.utilization=0;
-    await assert.rejects(studio.secondStep({...request,vram:0}),/正整数/);
-    for(const [cap,vram] of [[8.6,undefined],[8.9,5],[12,'auto']]){
-      gpu.computeCap=cap;
-      const hd=await studio.secondStep({...request,vram});
-      await tick();
-      const worker=children.at(-1);
-      assert.equal(hd.state,'running',hd.stage);
-      assert.equal(worker.env.CUDA_VISIBLE_DEVICES,gpu.deviceUUID);
-      assert.equal(worker.env.TELA_REFINER_VRAM_GIB,cap===8.9?'5':'7');
-      assert.equal(worker.env.TELA_REFINER_RESERVE_MIB,cap===8.9?undefined:'768');
-      assert.equal(worker.env[reserveKey],undefined);
-      worker.stderr.write(vramLine('workspace')+'\n'+manualBudget+'\n');
-      worker.stderr.write(cacheThresholds+'\n'+cacheAction('stop')+'\n');
-      assert(!hd.lines.some(s=>s.includes('[magi2.cache]')||s.includes('锁页缓存')||s.includes('缓存回退触发线')));
-      assert(!hd.lines.some(s=>s.includes('16700')));
-      assert.equal(worker.env.TELA_MAGI2_REFINER_JOB,undefined);
-      assert.equal(worker.args[worker.args.indexOf('--input')+1],latent);
-      assert.equal(worker.args[worker.args.indexOf('--source')+1],src);
-      const partial=worker.args[worker.args.indexOf('--output')+1];
-      assert.notEqual(src,partial);
-      files.set(partial,Buffer.alloc(640));
-      worker.emit('close',0);
-      await tick();
-      assert.equal(hd.state,'done',hd.stage);
-      assert.match(hd.url,/_refined\.mp4\?folder=test$/);
-      assert.equal(hd.baseUrl,first.url);
-      assert.ok(!files.has(partial)&&files.has(src)&&files.has(latent));
-    }
+    assert.equal(ready.refinerVersion,0);
+    assert.equal(ready.refiner,null);
+    assert.equal(ready.rtx.version,0);
+    assert.equal(ready.vovr.version,0);
+    assert.equal(ready.native,true);
+    assert.ok(ready.models.i8.ok);
+    assert.ok(!ready.models.qtip2&&!ready.models.fitq135);
+    const before=children.length;
+    await assert.rejects(studio.start({...p,refiner:true,vram:'auto',fps:12.5},false),/BF16/);
+    await assert.rejects(studio.secondStep({action:'refine'}),/BF16/);
+    assert.equal(children.length,before);
     assert(!logs.join('\n').includes('QUJD'));
     assert(!logs.join('\n').includes(gpu.deviceUUID));
   }finally{

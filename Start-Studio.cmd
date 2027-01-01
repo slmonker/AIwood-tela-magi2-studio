@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-title TELA Studio - MAGI-2
+title TELA Studio - MAGI-2 - RTX 20 SM75 Test
 set "TELA_NODE="
 for %%N in ("node.exe" "bin\node.exe" "node\node.exe" "nodejs\node.exe" "runtime\node.exe" "runtime\node\node.exe" "runtime\nodejs\node.exe") do if not defined TELA_NODE if exist "%%~fN" (
   "%%~fN" -e "process.exit(Number(process.versions.node.split('.')[0])>=18?0:1)" >nul 2>&1

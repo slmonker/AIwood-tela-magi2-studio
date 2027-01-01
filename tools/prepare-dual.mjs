@@ -4,7 +4,8 @@ import {fileURLToPath} from 'node:url';
 import readline from 'node:readline/promises';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {library} from '../ui/library.mjs';
-import {modelLabels,modelRoles} from '../ui/quant.mjs';
+import {modelLabels} from '../ui/quant.mjs';
+import {edition} from '../ui/edition.mjs';
 import {createTransfer} from '../ui/transfer.mjs';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const gib=n=>(n/2**30).toFixed(2)+' GiB';
@@ -28,7 +29,7 @@ async function prepare(){
     const lib=library(root,cfg);
     const source=()=>lib.snapshot(true);
     const {files}=source();
-    const roles=modelRoles.filter(r=>files[r]);
+    const roles=edition.roles.filter(r=>files[r]);
     if(!roles.length)fail('没有已连接的主模型，请先在工作台完成模型预检。');
     console.log('选择主模型。原文件保留。缓存盘和主盘必须是两块独立的物理硬盘。');
     roles.forEach((r,n)=>console.log('  '+(n+1)+'  '+modelLabels[r]+'   '+files[r]));

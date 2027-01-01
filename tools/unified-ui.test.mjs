@@ -1,3 +1,4 @@
+import {edition} from '../ui/edition.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -273,4 +274,28 @@ test('model changes preserve selected LoRA and flag split/merge layers only on i
   }
   sync('qtip2');$('lora').value='normal';
   assert.equal(ui.refreshLora(state),'');
+});
+
+test('SM75 browser routes both available models through the single engine at safe first-run settings',()=>{
+  const {$,ui,state,sync}=studio(edition.roles,{edition,native:true,checker:true,endFrameVersion:1,maxReferenceImages:50,
+    rtx:{version:0,ready:false},vovr:{version:0,ready:false},refinerVersion:0,refiner:null});
+  for(const role of edition.roles){
+    $('sparkMode').value='classic';$('spark').checked=true;
+    const req=sync(role);
+    assert.equal(req.engine,'upstream');
+    assert.equal(req.model,role);
+    assert.equal(req.res,'360p');
+    assert.equal(Number(req.seconds),1);
+    assert.equal(Number(req.fps),12.5);
+    assert.equal(req.vram,'auto');assert.equal(req.ram,'auto');
+    assert.equal(req.audio,false);assert.equal(req.refiner,false);
+    assert.equal(ui.imageLimit(state),50);
+    assert.equal(ui.upstreamIssue(state,req),'');
+    assert.equal($('sparkModeField').hidden,true);
+    ui.refreshPostProcessing();
+    assert.equal($('rtxBox').hidden,true);
+    assert.equal($('vovrBox').hidden,true);
+  }
+  const req=sync('w4');
+  assert.match(ui.upstreamIssue({...state,native:false},req),/tela-next/);
 });

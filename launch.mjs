@@ -1,3 +1,4 @@
+import {edition} from './ui/edition.mjs';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
@@ -12,10 +13,10 @@ try{
  const r=await fetch(url+'api/edition',{signal:AbortSignal.timeout(1800),redirect:'error'});
  occupied=await r.json();
 }catch(e){
- if(e.cause?.code!=='ECONNREFUSED'){console.error('无法确认本机端口空闲，未启动。');process.exit(1)}
+ if(e.cause?.code!=='ECONNREFUSED'){console.error('无法确认本机端口空闲，未启动。 Could not verify the local port.');process.exit(1)}
 }
 if(occupied){
- if(!['TELA-MAGI2-RTX','TELA-MAGI2-5090D'].includes(occupied.edition)||occupied.root!==root){console.error('端口被其他程序占用，未操作该程序。');process.exit(1)}
+ if(occupied.edition!==edition.id||occupied.root!==root){console.error('端口被其他程序占用，未操作该程序。 The port is in use by another program.');process.exit(1)}
  spawn('explorer.exe',[url],{windowsHide:true,stdio:'ignore'}).unref();
 }else{
  process.argv.push('--open');

@@ -3,9 +3,8 @@ window.modelLibrary=(()=>{
   const $=id=>document.getElementById(id);
   const dialog=$('modelDialog');
   const components={encoder:'Text Encoder · Qwen3.5 27B',tokenizer:'Tokenizer',turbo:'Turbo VAE',stats:'音频统计',ear:'音频 VAE · EAR',wan:'首帧 VAE · Wan'};
-  const folders={main:['主模型文件夹','可选 MAGI-2 总目录、FITQ 单文件所在目录或分片目录'],encoder:['Text Encoder 文件夹','可选 ComfyUI 的 text_encoders，和主模型同目录可留空'],extra:['其他组件目录（可选）','Tokenizer、VAE、音频统计分散存放时可在下方单选文件']};
+  const folders={main:['主模型文件夹','选择 MAGI-2 主模型或分片所在的文件夹'],encoder:['Text Encoder 文件夹','可选 ComfyUI 的 text_encoders，和主模型同目录可留空'],extra:['其他组件目录（可选）','Tokenizer、VAE、音频统计分散存放时可在下方单选文件']};
   const runtime={studio:['TELA Studio（可选）','已有 Studio 根目录，复用 bin 内的工具和运行库'],cuda:['CUDA 12','可选 CUDA 12 目录、bin、便携包根目录或 torch/lib'],tools:['FFmpeg','含 ffmpeg.exe 的文件夹'],python:['Python','可选 python.exe 所在目录、虚拟环境或便携包根目录']};
-  folders.refiner=['Refiner 精修目录（可选）','存放精修模型与专用一步 LoRA 的文件夹'];
   const refinerFolders={
     refiner:['精修模型文件夹','选择含 INT8 或 BF16 的文件夹，留空自动查找'],
     refinerLora:['专用一步 LoRA 文件夹（可选）','和精修模型放在一起时留空']

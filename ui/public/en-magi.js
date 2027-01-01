@@ -9,6 +9,22 @@ globalThis.studioLexicon.add({
   "松开以设置首帧": "Drop to set the first frame",
   "请选择首帧图片。": "Choose an image for the first frame.",
   "当前素材或采样设置需要自动分块。": "The selected inputs or sampling settings require automatic tiling.",
+  // VOVR Studio 2x
+  "超清完成": "Upscaling complete",
+  "超清未完成": "Upscaling incomplete",
+  "超清版已单独保存，可切换查看前后画面。": "Upscaled copy saved. Switch views to compare it with the source.",
+  "输入视频已保留。": "The source video was kept.",
+  "超清版将单独保存。": "The upscaled video will be saved separately.",
+  "VOVR 超清进度": "VOVR upscaling progress",
+  "宽高各放大 2 倍，超清版单独保存。": "Double the width and height. Save the result as a separate video.",
+  "正在处理视频，输入文件会保留。": "Upscaling. The original video will be kept.",
+  "VOVR 组件未就绪，请检查离线包。": "VOVR is unavailable. Check the offline bundle.",
+  "这是超清版，无法再次放大。": "This video has already been upscaled.",
+  "当前操作结束后即可使用一键超清。": "Wait for the current task to finish before upscaling.",
+  "请先生成视频，或从「本地作品」选择一条成片。": "Generate a video or select one from the local gallery.",
+  "超清版无法补帧，请先切回超清前的视频。": "Switch back to the source video before interpolating frames.",
+  "超清处理期间不加载主模型。": "Upscaling does not load the main generation model.",
+
   "启用拖放前，请等任务结束，点右上角「退出」，再双击「启动工作台.cmd」。": "To enable drag and drop, wait for the job to finish, click Exit at the top right, then double-click 启动工作台.cmd.",
   "请在「模型目录」连接 FITQ 1.35 bpw 主模型。": "Connect the FITQ 1.35 bpw primary model in Model library.",
   "FITQ 运行环境尚未就绪，请检查 Python 和所需组件。": "FITQ is not ready. Check Python and the required components.",
@@ -449,6 +465,7 @@ globalThis.studioLexicon.add({
   [/^第 (\d+) 步 · (粗略预览|仅供预览)$/, (_, step, type) =>
     'Step ' + step + ' · ' + (type === '粗略预览' ? 'Rough preview' : 'Preview only')],
   [/^等待第 (\d+) 步的动态预览…$/, 'Waiting for a preview at step $1…'],
+  [/^(\d+) \/ (\d+) 帧$/, '$1 / $2 frames'],
   [/^查看更多作品（还有 (\d+) 条）$/, 'Show more videos ($1 left)'],
   [/^前 (\d+) 步使用全注意力预热。之后按相似度对视频特征分组，每步最后一层仍使用全注意力。$/, (_, n) =>
     (n === '1' ? 'The first step uses' : 'The first ' + n + ' steps use') + ' full attention for warm-up. Spark then groups similar video features and keeps full attention in the last layer of each step.'],

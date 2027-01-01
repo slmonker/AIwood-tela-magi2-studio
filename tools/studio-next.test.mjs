@@ -11,7 +11,7 @@ const standard={model:'w4',mode:'t2v',prompt:'下雨的午后',seconds:10,res:'4
     steps:6,vram:'auto',ram:'auto',topk:0.4,spark:true};
 const up={...standard,engine:'upstream',resumeEnabled:true,sampler:'euler'};
 const fitq={...standard,engine:'fitq',model:'fitq135',sampler:'unipc',spark:false};
-const gpu={available:true,computeCap:12,totalMB:32607,freeMB:26000,utilization:0,driver:'617.42'};
+const gpu={available:true,computeCap:7.5,totalMB:32607,freeMB:26000,utilization:0,driver:'617.42'};
 const temp=t=>{
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'studio-cpu-'));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
@@ -40,7 +40,7 @@ test('native, new and FITQ option boundaries are independent',()=>{
   assert.equal(Number(renderEnv({},preview.budgets,1).TELA_MAGI2_AUTO_RESERVE_MIB),preview.budgets.reserveMiB);
   assert.ok(resourcePlan(gpu,105,0,{...up,vram:28}).reason);
   assert.ok(resourcePlan(gpu,105,0,{...fitq,ram:106}).reason);
-  assert.ok(resourcePlan({...gpu,computeCap:7.5},105,0,up).reason);
+  assert.ok(resourcePlan({...gpu,computeCap:8.6},105,0,up).reason);
   assert.ok(resourcePlan({...gpu,utilization:80},105,0,fitq).reason);
 });
 test('upstream reserve and pin limits stay separate from manual budgets, dry runs and FITQ',()=>{
@@ -138,7 +138,7 @@ test('FITQ feature encoder exits before worker, temporary features removed on su
   const runtime={fitqPython:'python.exe',ffmpeg:'ffmpeg.exe',rtxPython:'python.exe',ffprobe:'ffprobe.exe'};
   assert.ok(fitqInfo(root,runtime).ready);
   assert.ok(!rtxInfo(root,runtime,{...gpu,computeCap:8.6}).ready);
-  assert.ok(rtxInfo(root,runtime,{...gpu,computeCap:8.9}).ready);
+  assert.ok(!rtxInfo(root,runtime,{...gpu,computeCap:8.9}).ready);
   for(const mode of ['check','ok','fail']){
     const j={id:'unit',check:mode==='check',budgets:resourcePlan(gpu,105,0,p).budgets,state:'running'};
     const f={index:'magi2_fitq_manifest.json',turbo:'turbo',encoder:'Qwen',tokenizer:'json',prompt:'p.txt',output:path.join(root,mode+'.mp4')};

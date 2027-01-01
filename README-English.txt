@@ -1,40 +1,27 @@
-AIwood · Tela MAGI-2 Studio  |  Windows x64
+ AIwood · Tela MAGI-2 Studio for RTX 20 series
 
-Extract all files and run Start-Studio.cmd. See README.en.md for setup and licenses. Supply your own model weights and runtime dependencies.
+简体中文  (README.md) · Windows x64 · CUDA 12.8 · SM75
 
-2027.01.02  ·  Windows standard edition
+Experimental build for compute capability 7.5. Studio offers W4A8 and INT8 generation. A full render has yet to be tested on a physical RTX 20 series card. A successful preflight confirms file structure and arguments only. Actual rendering can still run out of memory or encounter kernel errors. RTX frame interpolation, refinement, FITQ, FP8 and NVFP4 are disabled.
 
-Open Sampling and memory and choose Expert chunk. Auto keeps the original policy. For a manual limit, choose 1024, 2048, 4096 or 8192 rows per expert batch. Try 2048 first. Larger batches can improve speed but require more workspace. Check the log for the requested and actual sizes. Memory pressure or a short input can reduce the batch size. This setting is unavailable for FITQ.
+Test 2 changes
 
-Compared with 1024 rows, the standard MAGI-2 expert workspace budget increases by about 58–90 MiB at 2048, 174–270 MiB at 4096 and 407–631 MiB at 8192. Total VRAM use also depends on cached weights and task size. For comparisons, keep the prompt, seed and all other settings fixed. Start a fresh render and compare matching dense and Spark steps separately.
+Open Sampling and memory → Expert chunk. Leave Auto selected for the first short render. With spare VRAM, try 2048 rows before increasing the batch size further. A short input or limited VRAM may reduce the effective row count. Check the log for the requested and actual values.
 
-First and last frames and multiple references
+Compared with 1024 rows, the estimated additional workspace is 58–90 MiB at 2048, 174–270 MiB at 4096 and 407–631 MiB at 8192. Peak VRAM and speed vary with the model, inputs and caching. Performance on RTX 20 hardware has yet to be measured.
 
-- In Image to Video, select a first frame on the left and an optional last frame on the right. You can drop two images together and swap them using the center arrows. The model uses these images to guide the start and end, so decoded frames may differ slightly from the inputs.
-- For reference generation, W4A8, INT8 and other compatible models accept up to 50 images plus one video and one optional audio clip. Use @image1 through @image50 in the prompt. Memory usage grows with the number of references. Start with a few images and run a preflight.
-- Older QTIP and E8P formats accept only a first frame and up to four reference images. FITQ 1.35 supports text to video only. Check the counter when changing models.
+ First render
 
-This build includes the fix for an audio decode failure when windowed generation uses shared tensors in the EAR audio model. Keep your existing weights. Test a short clip with audio before a long run. Automatic windowing does not save a sampling checkpoint. Failed jobs need a fresh render.
+1. Extract the ZIP into its own writable folder, separate from any existing Studio installation. Run Start-Studio.cmd and open Studio on port 3075  (http://127.0.0.1:3075/). Select English from the language menu at the top.
+2. Install Node.js 18+, 64-bit Python 3.11+, FFmpeg, FFprobe, an NVIDIA driver and CUDA 12 runtime libraries. This ZIP excludes model weights, system runtimes and sample videos.
+3. In Model library, select your main model, Qwen3.5 27B text encoder, tokenizer and Turbo VAE. Save the paths. Existing weights can be reused. For sharded W4A8  (https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI), keep all 41 shards and model.safetensors.index.json together in w4a8_sharded.
+4. Start with W4A8, text to video, 352p, 1 second, 12.5 fps. Use Auto for VRAM and RAM. Leave audio and live previews off. Run Preflight. Enter a prompt such as “Sunlight falls on a houseplant by the window. Its leaves move gently in the breeze.” Generate a clip and play the resulting MP4.
+5. After a successful render, try longer clips or first and last frames. Reference mode accepts up to 50 images, subject to available memory. Audio needs EAR VAE and audio statistics. Independent audio references also require NumPy, PyTorch and safetensors in the selected Python environment.
 
-Getting started
-1. Extract the whole folder to a writable location. The package does not include model weights. Use 64-bit Windows with Node.js 18 or later, Python 3.11 or later, NVIDIA drivers, the CUDA 12 runtime, FFmpeg and FFprobe.
-2. Run Start-Studio.cmd. At the top of the MAGI-2 page, open the orange globe menu marked 语言 / Language and select English. The same browser remembers your choice for this local address. You can change languages during a job.
-3. Open Model library to locate your primary model, text encoder, tokenizer and Turbo VAE. Audio also needs the EAR VAE and audio statistics. Choose Save locally.
-4. Choose a primary model in Create video. For a first test, try W4A8 or INT8 at 352p, 1 second and 12.5 fps. Leave Spark mode and both memory budgets on Auto. Enter a short prompt, run Preflight and then Generate video. Preflight checks the settings and files. A real generation is required to test GPU memory use.
+ Optional features
 
-Split a prompt
-Choose Split prompt beside the prompt field. Each nonempty line becomes one segment. On a single line without separators, the editor tries sentence boundaries and semicolons. Segments are joined with spaced double bars (` || `). Undo split restores the original before you edit again or reload. This does not change generation settings. When Auto windows or Manual windows actually uses multiple windows, the engine assigns one segment per window, repeating the last if needed and ignoring surplus segments. Splits do not specify exact durations.
+- For dual-drive reading, create the cache on a second physical drive. Keep the original weights. Two partitions on one device share its bandwidth.
+- The VOVR runtime and weights are optional. To test upscaling, copy the complete VOVR folder from an existing offline edition next to bin and restart Studio. VOVR requires a CUDA 13 compatible driver. Test generation and upscaling separately.
+- When reporting a failure, include the GPU model, VRAM, driver, model type, size, duration and stage of the failure, plus the first error and a few nearby log lines. Redact private paths and prompts.
 
-Resume your last edit
-The editor automatically keeps one local draft. Wait for “Draft saved locally” before closing. Open the same Studio address in the same browser profile to restore the prompt, first frame, references, generation settings, expanded panels and selected output. No render starts automatically. The browser stores copies of dropped media and the uploaded first frame. Reference files added by path or the Windows picker still need to exist at the original location. Use Clear draft on shared machines to remove saved settings and browser copies without deleting originals, model folders or generated videos. Private browsing, clearing site data or limited storage can prevent restoration.
-
-References and advanced settings
-Use @image1, @video1 or @audio1 to refer to the selected files. Their Chinese equivalents also work. The interface language does not translate your prompts. Windows controls, filenames and raw messages from third-party tools can remain in their original languages.
-
-The options shown depend on the model. For supported models, Auto windows allows clips up to 120 seconds. Enable Live preview before starting a job in Auto windows or Manual windows. When the clip spans multiple windows, use Combined preview to watch sampled frames in order or Current window to focus on the active section. The step number may restart in each window. An all-window update shows the merged timeline. These silent, low-resolution samples update every two steps and on the last step. The final video replaces them after generation. To save checkpoints, use Single window, Euler and no step cache. Taylor caching can change the result. Test on a short clip first.
-
-During multi-window sampling, the progress bar shows the active window, step and number of layers submitted to the GPU. Each sequential window starts at step 1. The percentage covers all windows. Submitted layers can still be computing. This works with Live preview on or off. If layer events are unavailable, the bar updates after each completed sampling step.
-
-Dual-drive reading
-Keep the complete source model in place. Select Manage cache, then Dual-drive cache. Select a second physical SSD and choose a cache fraction, for example 1/2. Check the free space estimate and click Build cache. The cache activates after verification. Separate partitions on one drive do not provide parallel drive bandwidth. Full copy creates an independent copy and is optional.
-
+Thanks to Sfumato AI / Tela  (https://github.com/sfumato-ai/tela) for the original engine. See the Business Source License 1.1  (LICENSE), third-party notices  (licenses/THIRD_PARTY_NOTICES.txt) and SM75 patch  (tools/tela-next-sm75.patch).

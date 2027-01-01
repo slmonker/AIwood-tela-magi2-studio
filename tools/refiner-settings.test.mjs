@@ -28,7 +28,10 @@ function fixture(t){
   });
   let busy=false;
   const st=createStudio({root,config:{},gpuStatus:()=>assert.fail('unexpected GPU call'),occupied:()=>busy,log:()=>{}});
-  const actions=(action,options=roots)=>st.managePaths({action,prefs:{roots:options,selected:{w4:'unexpected'}}});
+  // Existing folder metadata stays readable independently of the disabled generation worker.
+  const archive=library(root,{});
+  const actions=async(action,options=roots)=>busy?st.managePaths({action,prefs:{roots:options}}):
+    archive.refinerFolders(options,action==='saveRefiner');
   return {root,local,roots,model,adapter,actions,inside,st,setBusy:v=>busy=v};
 }
 

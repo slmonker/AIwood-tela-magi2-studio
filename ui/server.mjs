@@ -1,3 +1,4 @@
+import {edition,noRtx,noRefine} from './edition.mjs';
 import {mediaHeaderLimit} from './upstream.mjs';
 import {createStudio} from './magi.mjs';
 import {createTransfer} from './transfer.mjs';
@@ -132,7 +133,7 @@ const server = http.createServer(async (req, res) => {
     if(req.headers.host!==expected||(req.headers.origin && req.headers.origin!=='http://'+expected)||
        (req.headers['sec-fetch-site'] && !['none','same-origin'].includes(req.headers['sec-fetch-site'])))return safeJson(res,403,{error:'仅允许本机工作台访问'});
     const url=new URL(req.url||'/','http://'+expected);
-    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',root:ROOT});
+    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:edition.id,root:ROOT,capabilities:edition});
     if(url.pathname==='/api/magi/status'&&req.method==='GET'){
       const result=await magi.status(url.searchParams.has('refresh'));
       return safeJson(res,200,{...result,transferVersion:1,transfer:transfer.get()});
@@ -191,13 +192,20 @@ const server = http.createServer(async (req, res) => {
       catch(e){return safeJson(res,400,{error:e.message})}
     }
     if(url.pathname==='/api/magi/rtx'&&req.method==='POST'){
+      if(!edition.interpolation)return safeJson(res,400,{error:noRtx});
       if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return safeJson(res,415,{error:'请从本机工作台使用 RTX 补帧。'});
       try{
         const data=await readJson(req,4096);
         return safeJson(res,data?.action==='probe'?200:202,await magi.rtx(data));
       }catch(e){return safeJson(res,400,{error:e.message})}
     }
+    if(url.pathname==='/api/magi/vovr'&&req.method==='POST'){
+      if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return safeJson(res,415,{error:'请从本机工作台使用 VOVR 超分。'});
+      try{return safeJson(res,202,await magi.vovr(await readJson(req,4096)))}
+      catch(e){return safeJson(res,400,{error:e.message})}
+    }
     if(url.pathname==='/api/magi/refiner'&&req.method==='POST'){
+      if(!edition.refiner)return safeJson(res,400,{error:noRefine});
       if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return safeJson(res,415,{error:'请从本机工作台使用精修。'});
       try{return safeJson(res,202,await magi.secondStep(await readJson(req,4096)))}
       catch(e){return safeJson(res,400,{error:e.message})}

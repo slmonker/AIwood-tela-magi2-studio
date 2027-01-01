@@ -1,3 +1,4 @@
+import {edition,prepareRequest,availableRoles,filterLibrary,noRtx,noRefine,wrongModel,missingEngine,kernelError} from './edition.mjs';
 import './public/budget.js';
 import {dualStatus,setDual,dualLine} from './dual-disk.mjs';
 import {normalizeUpstream,upstreamArgs,upstreamInfo,compatImageLimit,imageLimit,maxReferenceImages,useExtendedInput} from './upstream.mjs';
@@ -14,6 +15,7 @@ import {library,pickLocal,pickReference,referencePath,validateLora} from './libr
 import {receiveDrop} from './drop.mjs';
 import {gpuIssue} from './gpu.mjs';
 import {rtxInfo,rtxSource,videoInfo,wantsRtx,interpolate} from './rtx.mjs';
+import {vovrInfo,vovrSource,runVovr} from './vovr.mjs';
 import {jobKey,findRefiner,settings,workerArgs,refineTask,keepSource,sources,removeSource,outputTask,cleanup} from './refiner.mjs';
 
 // Set to 1 only when the native binary accepts the MAGI-2 reference flags.
@@ -445,6 +447,8 @@ function vramSummary(line,automatic,upstream){
 // explanation. A recoverable CUDA allocation must not turn success into failure.
 export function memoryDiagnostic(line,upstream=false){
   const text=line.trim();
+  if(/no kernel image is available|invalid device function|cudaErrorNoKernelImageForDevice|CUDA_ERROR_NO_BINARY_FOR_GPU|CUBLAS_STATUS_ARCH_MISMATCH|cudaErrorInvalidDeviceFunction|unsupported (?:GPU )?architecture|requires SM[_ ]?8\d/i.test(text))
+    return {priority:3,message:kernelError};
   if(upstream&&/\b(?:cudaHostAlloc|cudaMallocHost|cudaHostRegister|cuMemHostAlloc|cuMemHostRegister)\b/i.test(text)&&
      /out of memory|allocation failed|memory allocation error|cudaErrorMemoryAllocation|CUDA_ERROR_OUT_OF_MEMORY/i.test(text))
     return {priority:2,message:'系统锁页内存分配失败。请先释放内存或调低内存预算。'};
@@ -473,8 +477,8 @@ async function queueSize(){
 }
 export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outputs}) {
   const join=(...a)=>path.join(root,...a);
-  const native=join('bin','tela.exe'), checker=join('bin','tela-check.exe');
-  const nextNative=join('bin','tela-next.exe');
+  const checker=join('bin','tela-check.exe');
+  const nextNative=join('bin',edition.binary);
   const acceptsExpertRows=expertSupport();
   function requireExpertRows(exe){
     if(!acceptsExpertRows(exe))fail('当前引擎不支持手动专家分块，请更新引擎或选择自动。');
@@ -501,12 +505,18 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   }
   async function managePaths(input,signal){
     if(busy()||occupied())fail('有任务正在运行，完成后再更改模型目录。');
-    if(input.action==='view')return paths.view();
+    if(input.action==='view')return filterLibrary(paths.view());
+    if((input.action==='scanRefiner'||input.action==='saveRefiner')&&!edition.refiner)fail(noRefine);
+    if(input.role&&Object.hasOwn(names,input.role)&&!edition.roles.includes(input.role))fail(wrongModel);
     if(input.action==='pick')return pickLocal(input,signal);
     if(input.action==='scanRefiner'||input.action==='saveRefiner')
       return paths.refinerFolders(input.prefs?.roots,input.action==='saveRefiner');
-    if(input.action==='scan')return paths.preview(input.prefs||{});
-    if(input.action==='save')return paths.save(input.prefs||{});
+    if(input.action==='scan')return filterLibrary(paths.preview(input.prefs||{}));
+    if(input.action==='save'){
+      const selected=input.prefs?.selected||{};
+      if(Object.keys(selected).some(k=>selected[k]&&Object.hasOwn(names,k)&&!edition.roles.includes(k)))fail(wrongModel);
+      return filterLibrary(paths.save(input.prefs||{}));
+    }
     fail('未知的路径操作');
   }
   async function manageRefs(input,signal){
@@ -515,7 +525,9 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(input?.action!=='pick')fail('未知的参考素材操作');
     return pickReference(input.kind,input.multiple,signal,input.lang);
   }
-  function busy(){return !!receiving||job?.state==='running'}
+  // A child may emit 'error' before its 'close' event. Keep ownership of
+  // the GPU slot until the process has actually released its resources.
+  function busy(){return !!receiving||!!proc||job?.state==='running'}
   const hostInfo=headroom=>({total:os.totalmem()/gb,headroom,env:process.env});
   async function status(force=false){
     if(!probing) probing=Promise.all([gpuStatus(),queueSize()]).finally(()=>{probing=null});
@@ -524,13 +536,18 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     const plan=resourcePlan(gpu,free,queue,auto,hostInfo(free));
     const animated=resourcePlan(gpu,free,queue,{...auto,previewStep:1},hostInfo(free));
     const snapshot=paths.snapshot(force&&!busy());
-    return {...snapshot.info,dualDisk:dualStatus(root,snapshot.files,force),upstream:{...upstreamInfo(file(nextNative)),sources:checkpoints.list()},fitq:fitqInfo(root,snapshot.runtime),rtx:rtxInfo(root,snapshot.runtime,gpu),refinerVersion:1,refinerFoldersVersion:1,refiner:{...findRefiner(root,config,snapshot).info,trainedSizes,sources:sources(root,outputs?.target?.())},
-      native:file(native),checker:file(checker),free,gpu,queue,job,progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
+    const present=file(nextNative)&&file(checker);
+    return {...filterLibrary(snapshot.info),edition,
+      dualDisk:availableRoles(dualStatus(root,snapshot.files,force)),
+      upstream:{...upstreamInfo(present),modelRoles:edition.roles,sources:checkpoints.list().filter(x=>!x.model||edition.roles.includes(x.model))},
+      fitq:{version:0,ready:false,reason:wrongModel},rtx:rtxInfo(root,snapshot.runtime,gpu),
+      refinerVersion:0,refinerFoldersVersion:0,refiner:null,
+      native:present,checker:file(checker),free,gpu,queue,job,vovr:vovrInfo(root,gpu),progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
       endFrameVersion:file(nextNative)?1:0,maxReferenceImages:file(nextNative)?maxReferenceImages:compatImageLimit,
-      expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:acceptsExpertRows(native)},
+      expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:false},
       maxSeconds,previewVersion:1,output:outputs?.view(),guard:plan.autoIssue?'':plan.reason,autoBudget:plan.budgets,limits:plan.limits,
       autoIssue:plan.autoIssue,previewBudget:animated.budgets,previewIssue:animated.autoIssue,
-      budgetVersion:4,refinerBudgetVersion:1,gpuIssue:gpu?.available?gpuIssue(gpu):'未检测到可用显卡',checkGuard:activity(gpu,queue)?.reason||''};
+      budgetVersion:4,refinerBudgetVersion:0,gpuIssue:gpu?.available?gpuIssue(gpu):'未检测到可用显卡',checkGuard:activity(gpu,queue)?.reason||''};
   }
   async function guard(p,check=false,worker=false) {
     const before=os.freemem()/gb;
@@ -570,10 +587,10 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   function run(j,env,exe,args,cpu=false,refs=[],task=null){
     if(j.cancelled) fail('已取消');
     return new Promise((resolve,reject)=>{
-      const isNative=exe===native||exe===nextNative;
+      const isNative=exe===nextNative;
       const fitq=args.includes(join('tools','fitq','worker.py'));
       const live=!cpu&&isNative;
-      const worker=exe!==native&&args.includes(join('tools','refine','worker.py'));
+      const worker=!isNative&&args.includes(join('tools','refine','worker.py'));
       if(live&&j.expertChunk)requireExpertRows(exe);
       const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine,j.expertChunk):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
         ...(isNative?{TELA_STUDIO_PROGRESS:'1'}:{})};
@@ -602,7 +619,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       if(worker&&args.includes('--lora'))pathsToHide.push(args[args.indexOf('--lora')+1]);
       else if(args.includes('--lora'))pathsToHide.push(args[args.indexOf('--lora')+1].split(/:[^:]+:branch$/)[0]);
       const privatePaths=pathsToHide.flatMap(p=>[p,p.replaceAll('\\','/'),JSON.stringify(p).slice(1,-1)]);
-      let allocation=null,upstreamBlocked=false;
+      let allocation=null,upstreamBlocked=false,runtimeError='';
       const receive=(line,stderr)=>{
         for(const local of privatePaths)line=line.replaceAll(local,'[本机参考素材]');
         if(stderr&&disk?.ready&&line.startsWith('[magi2.dual]')){
@@ -678,6 +695,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         if(live&&stderr&&progressEvent(j,line))return;
         append(j,line);
         const note=live&&stderr&&memoryDiagnostic(line,exe===nextNative);
+        if(note?.priority===3){runtimeError=note.message;upstreamBlocked=true;return}
         if(note&&(!note.priority||!allocation||note.priority>=allocation.priority)){
           if(note.message!==allocation?.message&&(!note.priority||!j.budgets.reserveMiB))append(j,note.message);
           if(note.priority>0)allocation=note;
@@ -693,7 +711,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         else if(code!==0) {
           const error=(code>>>0)===0xc0000135?'缺少运行库依赖。请检查 CUDA 12 DLL 和 Microsoft VC++ 运行库。':fitq?'FITQ 运行失败，请展开运行日志。':worker?'精修未完成，请展开运行日志查看原因。':path.basename(exe)+' 退出码 '+code+'，请查看日志';
           if(allocation)append(j,error);
-          const failure=new Error(allocation?.message||error);
+          const failure=new Error(runtimeError||allocation?.message||error);
           // Only a confirmed allocation failure or exhausted placement on live stderr can
           // trigger recovery. Never react to a tile notice or a successful exit.
           // The upstream CLI returns 1 for caught errors. A signal, Windows
@@ -745,6 +763,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     }
   }
   async function rtx(body){
+    if(!edition.interpolation)fail(noRtx);
     const probe=body?.action==='probe';
     if(!probe&&body?.action!==undefined)fail('不支持的补帧操作。');
     if(!probe&&(busy()||occupied()))fail('已有任务运行中，请等它结束。');
@@ -761,10 +780,75 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     void finishRtx(j,snapshot,destination,source).finally(()=>{j.end=Date.now()});
     return j;
   }
+  // Manual post-processing shares Studio's job lock with rendering and RTX.
+  // Only a URL from the active output root can be submitted by the browser.
+  async function vovr(body){
+    if(proc)fail('上一个模型进程尚未退出，请稍后再超分。');
+    if(busy()||occupied())fail('已有任务运行中，请等它结束。');
+    if(!body||Object.keys(body).length!==1||typeof body.url!=='string')
+      fail('请选择一条工作台生成的视频。');
+    const source=vovrSource(outputs,body.url);
+    const destination=outputs.writable();
+    const stage='检查 VOVR 超分资源';
+    const j={id:crypto.randomUUID(),kind:'vovr',state:'running',stage,check:false,
+      sourceUrl:source.url,url:source.url,start:Date.now(),lines:[],previewStep:0,
+      progress:{phase:'vovr'},
+      vovr:{state:'running',sourceUrl:source.url,url:'',pct:0,frames:0,total:0,stage,error:''}};
+    job=j;
+    const guardVovr=async()=>{
+      if(j.cancelled)fail('超分已取消。');
+      const [gpu,queue]=await Promise.all([gpuStatus(),queueSize()]);
+      if(j.cancelled)fail('超分已取消。');
+      if(proc)fail('上一个模型进程尚未退出，请稍后再超分。');
+      if(occupied())fail('已有任务运行中，请等它结束。');
+      const info=vovrInfo(root,gpu);
+      if(!info.ready)fail(info.reason);
+      const problem=activity(gpu,queue);
+      if(problem)fail(problem.reason);
+      if(!(gpu.freeMB>=2048))fail('可用显存不足 2 GiB，请稍后再超分。');
+      if(outputs.resolveFile(destination.key,source.name)!==source.file)
+        fail('找不到视频，请刷新历史作品。');
+      return gpu;
+    };
+    const track=child=>{
+      proc=child;
+      child?.once?.('close',()=>{if(proc===child)proc=null});
+      if(child&&j.cancelled)child.kill();
+    };
+    async function finishVovr(){
+      const fallback='超分未完成，请检查可用空间和运行环境。';
+      try{
+        // Generation, refinement and interpolation have no resident model
+        // service. Their model processes release memory on exit.
+        append(j,'已确认工作台的生成进程已退出，正在检查超分资源。');
+        const result=await runVovr({root,source,job:j,track,append,guard:guardVovr});
+        if(j.cancelled)fail('超分已取消。');
+        const expected=source.name.slice(0,-4)+'_vovr2x.mp4';
+        if(result?.name!==expected||result.url!==destination.url(expected)||
+           !outputs.resolveFile(destination.key,expected))fail(fallback);
+        j.state=j.vovr.state='done';
+        j.url=j.vovr.url=result.url;
+        j.vovr.pct=100;
+        j.stage=j.vovr.stage='VOVR 2× 超分完成';
+      }catch(e){
+        j.state=j.vovr.state=j.cancelled?'cancelled':'error';
+        j.url=source.url;
+        j.vovr.url='';
+        j.vovr.error=j.cancelled?'超分已取消。':e?.code?fallback:e?.message||fallback;
+        j.stage=j.vovr.stage=j.vovr.error+' 输入视频已保留。';
+      }finally{
+        j.end=Date.now();
+        append(j,j.stage);
+      }
+    }
+    void finishVovr();
+    return j;
+  }
   async function execute(j,p,f,initialBudgets,snapshot,drop) {
     let task=null,sound=null,closeCheckpoint,complete=false;
-    const engine=p.engine?nextNative:native;
+    const engine=nextNative;
     try{
+      if(p.engine!==edition.engine)fail(wrongModel);
       const env=processEnv(snapshot,f.destination);
       if(p.refine)append(j,'第一步 · 12.5 fps · 生成原片并保留精修数据');
       if(p.mode==='r2v'){
@@ -790,7 +874,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       if(j.check){
         j.stage='核验模型结构';
         if(!/\.gguf$/i.test(f.index))await run(j,env,checker,[f.index],true);
-        else if(!file(native))fail('GGUF 预检需要原生引擎。');
+        else if(!file(nextNative))fail('GGUF 预检需要原生引擎。');
         append(j,'主模型 · '+(snapshot.info.models[p.model].label||names[p.model]));
       }
       const mapsNeeded=[...(p.audio?['ear']:[]),...(p.mode==='i2v'||p.mode==='r2v'?['wan']:[])];
@@ -808,7 +892,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         append(j,'参考音频已编码，输出将生成新音轨。');
       }
       if(p.lora)append(j,'加速 LoRA · '+path.basename(p.lora)+' · 强度 '+p.loraStrength+' · '+p.steps+' 步');
-      if(j.check&&!file(native)) {
+      if(j.check&&!file(nextNative)) {
         j.stage='模型结构通过，CUDA 引擎尚未就绪';j.state='checked';return;
       }
       fs.writeFileSync(f.prompt,p.prompt,{encoding:'utf8',flag:'wx'});
@@ -818,7 +902,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         closeCheckpoint=await checkpoints.prepare(j,p,f,snapshot.files);
         if(f.resume)append(j,'将从最近完整断点恢复采样。');
       }
-      const args=p.engine==='upstream'?upstreamArgs(p,f,j.budgets):nativeArgs(p,f,j.budgets);
+      const args=upstreamArgs(p,f,j.budgets);
       if(process.platform==='win32'&&engine.length+args.reduce((size,arg)=>size+String(arg).length+3,4)>32766)
         fail('参考素材路径过长，请缩短文件路径或直接拖入图片。');
       const media=drop?.framePath?[{path:drop.framePath}]:[...p.refs];
@@ -880,7 +964,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         append(j,j.budgetLine);
         beginProgress(j,p.steps);
         if(p.mode==='r2v')j.progress.references={source:0,total:p.refs.length};
-        const next=upstream?upstreamArgs(p,f,fresh):nativeArgs(p,f,fresh);
+        const next=upstreamArgs(p,f,fresh);
         if(!upstream&&drop?.framePath&&!p.lora)next.push('--metadata','none');
         await run(j,env,engine,next,false,media,task);
       }
@@ -917,7 +1001,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     receiving=req;
     let drop;
     try{
-      drop=await receiveDrop(req,root,body=>guard({...auto,engine:body.engine,ram:budget(body.ram??'auto'),vram:budget(body.vram??'auto'),previewStep:body.animatedPreview===true?1:0},body.action==='check'));
+      drop=await receiveDrop(req,root,body=>guard({...auto,engine:prepareRequest(body).engine,ram:budget(body.ram??'auto'),vram:budget(body.vram??'auto'),previewStep:body.animatedPreview===true?1:0},body.action==='check'));
       receiving=null;
       if(drop.lastFramePath)drop.body.lastFrame=path.basename(drop.lastFramePath);
       return await start(drop.body,drop.body.action==='check',drop);
@@ -928,14 +1012,13 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   }
   async function start(body,check,drop){
     if(busy()||occupied()) fail('请先停止本工作台当前的引擎或等待当前操作结束。');
-    const p=normalize(body);
+    const p=normalize(prepareRequest(body));
     const dualDisk=!check&&body.dualDisk===true&&Object.hasOwn(names,p.model);
     p.rtx=!check&&wantsRtx(body);
     if(p.mode==='r2v')requireReferenceEngine();
     if(p.lora&&!loraVersion)fail('当前引擎暂未启用加速 LoRA，请使用配套的新版工作台。');
-    if(p.engine&&!file(nextNative))fail('生成组件不完整，请检查 bin 目录。');
-    if(p.expertChunk)requireExpertRows(p.engine?nextNative:native);
-    if(!file(checker)||(!check&&!file(native)))fail('引擎还未编译完成，请查看构建状态。');
+    if(!file(nextNative)||!file(checker))fail(missingEngine);
+    if(p.expertChunk)requireExpertRows(nextNative);
     const j={id:crypto.randomUUID(),state:'running',stage:'检查资源',check,start:Date.now(),lines:[],model:p.model,dualDisk,engine:p.engine||'compat',
       previewStep:check?0:p.previewStep,expertChunk:p.expertChunk};
     if(!check)j.benchmark={sampler:p.sampler||'euler',window:p.windowMode||'off',stepCache:p.stepCache||'off',resumed:!!p.resumeId,
@@ -980,6 +1063,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     }catch(e){j.state='blocked'; j.stage=e.message;j.end=Date.now(); throw e}
   }
   async function secondStep(body){
+    if(!edition.refiner)fail(noRefine);
     if(busy()||occupied())fail('已有任务运行中，请等它结束。');
     const destination=outputs.writable();
     const source=sources(root,destination).find(s=>s.id===body.source);
@@ -1051,8 +1135,11 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(proc)proc.kill();
     return {ok:true};
   }
-  return {start,startDrop,status,resume,managePaths,manageRefs,secondStep,rtx,getJob:()=>job,busy,cancel,guard,
-    transferSource:()=>paths.snapshot(true),
+  return {start,startDrop,status,resume,managePaths,manageRefs,secondStep,rtx,vovr,getJob:()=>job,busy,cancel,guard,
+    transferSource:()=>{
+      const snapshot=paths.snapshot(true);
+      return {...snapshot,files:availableRoles(snapshot.files),info:filterLibrary(snapshot.info)};
+    },
     servePreview:(req,res)=>preview.respond(req,res,job),
     shutdown(){receiving?.destroy();if(job?.state==='running')cancel(job.id)}};
 }

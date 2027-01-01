@@ -8,6 +8,8 @@
 
 **[下载 Windows x64 普通版 · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
+**[RTX 20 系实验版 · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　仅支持 W4A8、INT8，使用独立端口 3075。未包含 RTX 补帧和 VOVR 组件。尚未在 20 系真卡上验证完整出片。RTX 30 / 40 / 50 系请下载上方普通版。
+
 **模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
 
 请另备 **MAGI-2 权重和运行环境**。普通版包含编译好的引擎，不含 VOVR 超清组件。解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。

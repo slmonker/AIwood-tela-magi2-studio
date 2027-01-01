@@ -8,6 +8,8 @@ Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual work
 
 **[Windows x64 standard edition · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[Watch all four clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
+**[RTX 20 series experiment · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　W4A8 and INT8 only, on port 3075. This ZIP excludes RTX interpolation and VOVR. A full render on RTX 20 hardware remains unverified. Use the standard edition above for RTX 30 / 40 / 50 cards.
+
 **Model downloads**　[MAGI-2 W4A8 on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) · [VOVR on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI) · [VOVR on Quark](https://pan.quark.cn/s/5e3cc6d18182) · [Where to put the files](#magi-2-w4a8)
 
 **Bring your own MAGI-2 weights and runtime dependencies.** The standard ZIP includes the compiled engine and excludes the VOVR upscaling component. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.

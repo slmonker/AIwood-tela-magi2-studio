@@ -4,9 +4,11 @@
 
 在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-**[下载 Windows x64 整合包 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**[下载 Windows x64 普通版 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
-请另备 **MAGI-2 权重和运行环境**。上面的 ZIP 含编译好的引擎，解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
+**模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
+
+请另备 **MAGI-2 权重和运行环境**。普通版包含编译好的引擎，不含 VOVR 超清组件。解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
 
 感谢 [Sfumato AI 的 Tela 团队](https://github.com/sfumato-ai/tela) 提供原生推理引擎与 MAGI-2 支持。本项目是独立社区版本，保留 Tela 的 **[Business Source License 1.1](LICENSE)** 和[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)。
 
@@ -105,6 +107,43 @@
 | FITQ 1.35 bpw | ✓ | 实验性文生视频，需 CUDA 版 PyTorch |
 
 工作台按模型展示可用功能。Taylor 和断点续跑不能同时启用。请勿把浏览器草稿当作推理断点。
+
+## MAGI-2 W4A8
+
+在 [Alissonerdx 的魔搭模型库](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) 下载整个 `w4a8_sharded` 文件夹。将 41 个权重分片与 `model.safetensors.index.json` 放在同一目录，例如 `D:\AI\models\w4a8_sharded\`。在工作台的 **模型目录** 中选择该目录，保存后选 **W4A8**，点击 **模型预检**。已有同一套分片时直接选择原目录即可。
+
+## VOVR
+
+**[魔搭下载 VOVR 权重](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)**　·　[夸克网盘备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[SHA-256 校验清单](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
+
+- **VOVR 离线版 R2** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
+- **本页的 147.7 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
+
+**工作台放置位置**　找到 `启动工作台.cmd` 所在的文件夹，将下载的 `.safetensors` 文件直接放入它下面的 `VOVR\models\`。魔搭和网盘按 ComfyUI 分类存放文件，复制到工作台时只取文件本身，跳过 `diffusion_models`、`vae`、`clip_vision` 等子目录。盘符可以自选，文件名保持不变。
+
+| 逐个下载 | 用途 | 大小 |
+| --- | --- | ---: |
+| [`vovr_dit_g02_2k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/diffusion_models/VOVR/vovr_dit_g02_2k_ema.safetensors) | VOVR-Fast 主模型 | 5.82 GB |
+| [`tae_bi_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/tae_bi_ema.safetensors) | 图像编码器 | 83 MB |
+| [`dinov2_vitb14.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/clip_vision/VOVR/dinov2_vitb14.safetensors) | 视觉特征提取 | 346 MB |
+| [`lrdec_4k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/lrdec_4k_ema.safetensors) | 2× 超清解码器 | 110 MB |
+| [`fcvae_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/fcvae_ema.safetensors) | 备用解码器，2× 模式可省略 | 507 MB |
+
+```text
+AIwood-MAGI2-VOVR/
+├── 启动工作台.cmd
+└── VOVR/
+    └── models/
+        ├── vovr_dit_g02_2k_ema.safetensors
+        ├── tae_bi_ema.safetensors
+        ├── dinov2_vitb14.safetensors
+        ├── lrdec_4k_ema.safetensors
+        └── fcvae_ema.safetensors
+```
+
+**使用 2× 超清**　重启工作台，从「本地作品」选择一条成片，在播放器下方点击 **VOVR Studio 2× → 一键超清**。工作台会先确认生成、精修和补帧进程已退出，再检查可用显存。超清版宽高各翻倍，保留原声和帧率，以 `_vovr2x.mp4` 结尾，和原片保存在同一目录。
+
+感谢 [PolyU-VCLab 的 VOVR 团队](https://github.com/PolyU-VCLab/VOVR) 和 [Meta DINOv2 团队](https://github.com/facebookresearch/dinov2)。
 
 ## 致谢与分发
 

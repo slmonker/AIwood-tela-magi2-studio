@@ -4,9 +4,11 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**[Download for Windows x64 · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · 147.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.01/AIwood-tela-magi2-studio-Windows-x64-20270101.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.01)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
-**Bring your own MAGI-2 weights and runtime dependencies.** The Windows ZIP includes the compiled engine. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
+**Model downloads**　[MAGI-2 W4A8 on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) · [VOVR on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI) · [VOVR on Quark](https://pan.quark.cn/s/5e3cc6d18182) · [Where to put the files](#magi-2-w4a8)
+
+**Bring your own MAGI-2 weights and runtime dependencies.** The standard ZIP includes the compiled engine and excludes the VOVR upscaling component. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
 
 Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for the native inference engine and MAGI-2 support. This independent community build retains Tela’s **[Business Source License 1.1](LICENSE)** and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).
 
@@ -105,6 +107,43 @@ These two runs used an RTX 5090 D, W4A8, 480p, 12.5 fps, and 16 steps. Times cov
 | FITQ 1.35 bpw | ✓ | Experimental text-to-video requiring CUDA-enabled PyTorch |
 
 The interface shows the controls available for the selected model. Taylor caching and resumable sampling are mutually exclusive. Restoring a browser draft restores the editor settings only.
+
+## MAGI-2 W4A8
+
+Download the entire `w4a8_sharded` folder from [Alissonerdx on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI). Keep all 41 shards and `model.safetensors.index.json` together, for example in `D:\AI\models\w4a8_sharded\`. Select that folder in the model directory settings, save it, choose **W4A8** and run the model preflight. If you already have the shards, point Studio to the existing folder.
+
+## VOVR
+
+**[Download VOVR weights on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)** · [Quark mirror](https://pan.quark.cn/s/5e3cc6d18182) · [SHA-256 checksums](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
+
+- **VOVR offline edition R2** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
+- **The 147.7 MiB standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
+
+**Where to put the files in Studio**　Open the folder containing `Start-Studio.cmd`. Place the `.safetensors` files directly in its `VOVR\models\` subfolder on any writable local drive. The downloads follow the ComfyUI layout. Copy just the files from `diffusion_models`, `vae` and `clip_vision`, keeping the original filenames.
+
+| Download | Role | Size |
+| --- | --- | ---: |
+| [`vovr_dit_g02_2k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/diffusion_models/VOVR/vovr_dit_g02_2k_ema.safetensors) | VOVR-Fast backbone | 5.82 GB |
+| [`tae_bi_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/tae_bi_ema.safetensors) | Image encoder | 83 MB |
+| [`dinov2_vitb14.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/clip_vision/VOVR/dinov2_vitb14.safetensors) | Visual features | 346 MB |
+| [`lrdec_4k_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/lrdec_4k_ema.safetensors) | Decoder for 2× upscaling | 110 MB |
+| [`fcvae_ema.safetensors`](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/vae/VOVR/fcvae_ema.safetensors) | Alternative decoder, optional for 2× | 507 MB |
+
+```text
+AIwood-MAGI2-VOVR/
+├── Start-Studio.cmd
+└── VOVR/
+    └── models/
+        ├── vovr_dit_g02_2k_ema.safetensors
+        ├── tae_bi_ema.safetensors
+        ├── dinov2_vitb14.safetensors
+        ├── lrdec_4k_ema.safetensors
+        └── fcvae_ema.safetensors
+```
+
+**Upscaling a clip**　Restart Studio, select a finished video from your local history and click the upscale button in **VOVR Studio 2×** below the player. Studio checks that generation, refinement and interpolation have exited and that enough VRAM is available. The result doubles the width and height, retains the original audio and frame rate, and saves alongside the source with the suffix `_vovr2x.mp4`.
+
+Thanks to [PolyU-VCLab for VOVR](https://github.com/PolyU-VCLab/VOVR) and [Meta for DINOv2](https://github.com/facebookresearch/dinov2).
 
 ## Credits and distribution
 

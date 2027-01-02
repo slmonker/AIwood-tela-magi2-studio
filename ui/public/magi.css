@@ -220,15 +220,15 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
   #refList li{gap:3px}
 }
 #model{text-overflow:ellipsis}
-#expertChunkField{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px}
+#prefetchField,#expertChunkField{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px}
 #expertChunkEstimate{position:relative;max-width:100%;margin:0;padding:0 15px 0 0;color:var(--good);font-size:12px;line-height:1.55;text-align:start;text-wrap:balance;font-variant-numeric:tabular-nums}
 html:lang(en) #expertChunkEstimate{text-wrap:wrap}
 #expertChunkEstimate::after{content:"";position:absolute;top:calc(50% - 5px);right:3px;width:5px;height:5px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
 #expertChunkEstimate[aria-expanded=true]::after{transform:rotate(225deg);top:calc(50% - 1px)}
-#expertChunkHint{margin-top:2px;line-height:1.55;color:#c1c3ca;text-wrap:balance}
+#prefetchHint,#expertChunkHint{margin-top:2px;line-height:1.55;color:#c1c3ca;text-wrap:balance}
 #expertChunkBasis{grid-column:1/-1;margin:0;border-left:2px solid #48796c;padding-left:10px;line-height:1.65}
-#expertChunkReport{font-variant-numeric:tabular-nums}
-@media(max-width:490px){#expertChunkField{grid-template-columns:minmax(0,1fr);row-gap:6px}}
+#prefetchReport,#expertChunkReport{font-variant-numeric:tabular-nums}
+@media(max-width:490px){#prefetchField,#expertChunkField{grid-template-columns:minmax(0,1fr);row-gap:6px}}
 #reserveSummary,#reserveMeter,#budgetPreview{font-variant-numeric:tabular-nums}
 #reserveSummary{margin-inline-start:12px;font-size:12px;white-space:nowrap}
 #reserveSummary,#reserveTarget,#retryHint{color:var(--orange)}

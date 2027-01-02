@@ -58,7 +58,11 @@ function supportsExpertChunk(s=current){
   if(s?.expertChunkVersion!==1||!$('model').value||$('model').value==='fitq135')return false;
   return s.expertChunkEngines?.[isUpstream(s)?'upstream':'compat']===true;
 }
+function supportsPrefetch(s=current){return s?.prefetchVersion===1&&isUpstream(s)}
 function syncExpertChunk(s,busy){
+  const prefetch=supportsPrefetch(s);
+  $('prefetchField').hidden=!prefetch;
+  $('prefetchSlots').disabled=!prefetch||busy;
   const supported=supportsExpertChunk(s);
   $('expertChunkField').hidden=!supported;
   $('expertChunk').disabled=!supported||busy;
@@ -212,7 +216,10 @@ function syncEngine(s){
   $('joinBox').hidden=!joinable;
   $('windowJoin').disabled=!joinable||lockedNow;
   const notes={"joint": "每一步都让相邻窗口共同计算重叠区域。", "warm": "前半程固定部分重叠帧，后半程共同采样。", "pin": "沿用前窗的重叠帧，逐窗生成。", "legacy": "保留引擎默认行为，跳过时间标题识别。"};
-  engineMessage('joinHint',joinable?notes[joinMode]+(joinMode==='legacy'?'':"自动识别单独成行的连续时间段（如 0—2秒），也可用 || 手动分段。"):'');
+  const promptHint=!manual&&joinMode==='joint'?
+    '实际分成多窗时，无需点「一键分段」。按连续时间段（如 0—3秒：动作）分配动作和对白，每段只交给一窗。无时间轴时按窗数依次分配段落和整句，引号内对白不拆。单句场景共享，段数不足时其余窗接续。JSON 和 || 分段沿用原规则。':
+    joinMode==='legacy'?'':'自动识别单独成行的连续时间段（如 0—2秒），也可用 || 手动分段。';
+  engineMessage('joinHint',joinable?notes[joinMode]+promptHint:'');
   $('singleOptions').hidden=multi;
   const allowSave=!multi&&!unipc&&!!info.resume;
   const saveToggle=$('resumeEnabled');
@@ -558,6 +565,10 @@ function values(){
   const sound=!audioRef||!supportsAudioRef(current)?{}:audioRef.file?
     {audioRefDrop:dropInfo(audioRef.file)}:{audioRef:audioRef.path};
   const expert=supportsExpertChunk()?{expertChunk:Number($('expertChunk').value)}:{};
+  if(supportsPrefetch()){
+    const slots=$('prefetchSlots').value;
+    expert.prefetchSlots=slots==='auto'?'auto':Number(slots);
+  }
   return {mode,...media,...sound,...lora,...animation,...expert,...(diskEnabled()?{dualDisk:true}:{}),refiner:!!current?.refinerVersion&&$('refiner').checked,...Object.fromEntries(ids.map(id=>[id,readSetting(id)])),...upstreamValues()};
 }
 // Match the final render dimensions. Never pass paths, the prompt, or file
@@ -608,6 +619,12 @@ function showRetry(job){
   if($('retryHint').textContent!==msg)put('retryHint',msg);
 }
 function put(id,v){$(id).textContent=v}
+function jobLogText(job){
+  const lines=job.lines.filter(line=>line!==job.budgetLine);
+  // Keep the window plan readable after the server's 65-line log rolls over.
+  const earlier=job.cueReports?.filter(line=>!lines.includes(line))||[];
+  return earlier.concat(lines).join('\n')||job.stage;
+}
 function notify(text){$('notice').hidden=!text;put('notice',text||'')}
 const loraKey=path=>path.replaceAll('/','\\').toLowerCase();
 const loraLeaf=path=>path.split(/[\\/]/).pop();
@@ -1917,6 +1934,8 @@ function refreshControls(){
   if($('budgetHint').textContent!==hint)put('budgetHint',hint);
   $('budgetLine').hidden=!job?.budgetLine;
   put('budgetLine',job?.budgetLine||'');
+  $('prefetchReport').hidden=!job?.prefetchReport;
+  if(job?.prefetchReport)put('prefetchReport',job.prefetchReport);
   const actual=job?.effectiveExpertChunk;
   $('expertChunkReport').hidden=!(actual>0);
   if(actual>0)put('expertChunkReport','专家分块 · '+(job.expertChunk?'请求 '+job.expertChunk+' 行':'自动')+' · 实际 '+actual+' 行');
@@ -1934,7 +1953,7 @@ function refreshControls(){
     ((upstream||fitq)&&!missing?'预检检查文件和生成参数，不运行推理。':tip));
   if(job){
     put('stage',job.stage);
-    put('log',job.lines.filter(line=>line!==job.budgetLine).join('\n')||job.stage);
+    put('log',jobLogText(job));
     if(doing)$('log').scrollTop=$('log').scrollHeight;
     if(job.state==='error')$('details').open=true;
     // One job can first expose the source and then publish a second, doubled file.
@@ -2117,7 +2136,7 @@ $('windowMode').addEventListener('input',()=>{temporaryAutoWindow=false});
 for(const id of ['seconds','fps'])$(id).addEventListener('input',fitWindowToDuration);
 $('seconds').addEventListener('input',()=>{longWindowSeconds=null});
 $('topk').addEventListener('input',()=>{compatTopk=null});
-for(const id of [...ids,'expertChunk',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
+for(const id of [...ids,'expertChunk','prefetchSlots',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
 $('trySmall').onclick=()=>{
   $('res').value='360p';$('seconds').value='1';$('fps').value='12.5';fitWindowToDuration();
   $('compareNote').hidden=true;refreshControls();
@@ -2145,7 +2164,7 @@ window.modelLibrary.bind(async()=>{
 });
 // Only editable values belong in the draft. Job IDs, progress, transfer
 // operations, dialogs, output-directory edits and temporary URLs never do.
-const draftFields=[...ids,'expertChunk',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap','windowJoin',
+const draftFields=[...ids,'expertChunk','prefetchSlots',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap','windowJoin',
   'sampler','fitqSampler','stepCache','resumeEnabled','resumeId','lora','loraStrength','refiner',
   'refinerSource','refinerModel','refinerScale','refinerNoise','rtxAuto','rtxRefiner','refPath','audioRefPath'];
 const draftPanels=['samplingPanel','details','pathsPanel'];

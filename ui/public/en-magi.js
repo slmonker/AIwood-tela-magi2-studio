@@ -1,5 +1,7 @@
 // Dynamic Studio labels. Model paths, prompt text and job parameters are kept in their original form.
 globalThis.studioLexicon.add({
+  "实际分成多窗时，无需点「一键分段」。按连续时间段（如 0—3秒：动作）分配动作和对白，每段只交给一窗。无时间轴时按窗数依次分配段落和整句，引号内对白不拆。单句场景共享，段数不足时其余窗接续。JSON 和 || 分段沿用原规则。": "With multiple windows, there’s no need to click “Split prompt”. Each timed action and its dialogue (e.g. 0–3s: action) go to one window. Without timestamps, paragraphs and whole sentences are divided in order across the actual windows. Quoted dialogue stays intact. A single scene description is shared. Extra windows continue the action. JSON and || keep their existing behavior.",
+  "自动分窗 · 各窗共用整段提示词": "Auto windows · All windows use the full prompt",
   "分窗衔接": "Window continuity",
   "逐步联合采样": "Joint sampling at every step",
   "先固定再联合": "Fixed prefix, then joint sampling",
@@ -408,6 +410,9 @@ globalThis.studioLexicon.add({
   "傍晚，柔和的光线穿过树梢，背景里传来风声。": "At dusk, soft light filters through the treetops. Wind rustles in the background."
 }, [
   [/^自动分窗 · (\d+) 帧调整为 (\d+) 帧 · 重叠设置 (\d+) 帧 · (\d+) 窗$/, 'Auto windows · $1 → $2 frames · Overlap setting $3 frames · $4 windows'],
+  [/^(按时间|按顺序) · 第 (\d+\/\d+) 窗 · ([\d.]+–[\d.]+) 秒 · (?:第 (\d+(?:–\d+)?) 段|仅延续前窗)$/,
+    (_,kind,win,time,cues)=>(kind==='按时间'?'Timed':'In order')+' · Window '+win+' · '+time+' s · '+
+      (cues?(cues.includes('–')?'Cues ':'Cue ')+cues:'Continue the previous window')],
   [/^时间提示词 · (\d+) 段动作分配至 (\d+) 窗$/, 'Timed prompts · $1 cues in $2 windows'],
   [/^当前模型最多可选 (\d+) 张图片和 1 段视频。请移除多余素材或更换模型。$/, 'This model accepts up to $1 images and 1 video. Remove extra files or switch models.'],
   [/^当前模型最多支持 (\d+) 张图片和 1 段视频。可只选视频。$/, 'Use up to $1 images and 1 video, or just a video.'],

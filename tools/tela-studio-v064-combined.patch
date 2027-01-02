@@ -515,6 +515,32 @@ diff --git a/native/src/core/os/fs.cpp b/native/src/core/os/fs.cpp
    (void)read_overlapped(h, path_, "cached", offset_bytes, dst, bytes, bytes, 0, nullptr);
  #else
  #ifdef __linux__
+diff --git a/native/src/core/pinned_uploader.cpp b/native/src/core/pinned_uploader.cpp
+--- a/native/src/core/pinned_uploader.cpp
++++ b/native/src/core/pinned_uploader.cpp
+@@ -5,6 +5,7 @@
+ #include "core/checked.h"
+ #include "core/math.h"
+ #include "core/perf.h"
++#include "core/studio_prefetch.h"
+ 
+ #include <algorithm>
+ #include <cstdint>
+@@ -966,8 +967,12 @@
+       cap.pin_limit_bytes,
+   };
+   const std::size_t eff_avail_ram = vram::sat_add(avail_ram_bytes, cur_ra_bytes);
+-  const int raw_pageable_target =
+-      plan_ra_slots(max_buf_bytes, plan.size(), eff_avail_ram, cap.pin_headroom_bytes, ram_cap_rem);
++  // Apply the user ceiling to both pageable and pinned slots, after probing
++  // the live budget on each pass. Other uploaders keep their native policy.
++  const int request = note_tag_ == "magi2_tier2_stream"
++                          ? studio_prefetch::parse(os::env_var(studio_prefetch::variable)) : 0;
++  const int raw_pageable_target = studio_prefetch::limit(
++      plan_ra_slots(max_buf_bytes, plan.size(), eff_avail_ram, cap.pin_headroom_bytes, ram_cap_rem), request);
+   const bool have_usable_slots = cur_slot_count >= 2u && cur_slot_cap >= alloc_bytes;
+   int pageable_target = raw_pageable_target;
+   if (ra_pageable_failed_ && !should_retry_pin(ra_cur, ra_last_pageable_fail_, min_ra_pin_bytes)) {
 diff --git a/native/src/core/safetensors.cpp b/native/src/core/safetensors.cpp
 --- a/native/src/core/safetensors.cpp
 +++ b/native/src/core/safetensors.cpp
@@ -663,6 +689,32 @@ new file mode 100644
 +  return std::max(native, extra);
 +}
 +}  // namespace tela::vram
+diff --git a/native/src/core/studio_prefetch.h b/native/src/core/studio_prefetch.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/core/studio_prefetch.h
+@@ -0,0 +1,21 @@
++#pragma once
++
++#include <algorithm>
++#include <string_view>
++
++namespace tela::studio_prefetch {
++inline constexpr char variable[] = "TELA_MAGI2_PREFETCH_SLOTS";
++
++// 0 is an automatic request. Never parse arbitrary integers as allocation sizes.
++constexpr int parse(std::string_view value) noexcept {
++  if (value == "2") return 2;
++  if (value == "4") return 4;
++  if (value == "6") return 6;
++  if (value == "8") return 8;
++  return 0;
++}
++
++constexpr int limit(int available, int request) noexcept {
++  return request == 0 ? available : std::min(available, request);
++}
++}  // namespace tela::studio_prefetch
 diff --git a/native/src/engine/probe_host.cpp b/native/src/engine/probe_host.cpp
 --- a/native/src/engine/probe_host.cpp
 +++ b/native/src/engine/probe_host.cpp
@@ -1089,15 +1141,23 @@ diff --git a/native/src/models/magi2/dit.h b/native/src/models/magi2/dit.h
 diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/dit_weights.cpp
 --- a/native/src/models/magi2/dit_weights.cpp
 +++ b/native/src/models/magi2/dit_weights.cpp
-@@ -27,6 +27,7 @@
+@@ -1,4 +1,5 @@
+ #include "models/magi2/dit_weights.h"
++#include "models/magi2/studio_readahead.h"
+ 
+ #include "core/bf16.h"
+ #include "core/capacity.h"
+@@ -26,7 +27,9 @@
+ #include <condition_variable>
  #include <cstddef>
  #include <cstdint>
++#include <cstdio>
  #include <cstring>
 +#include <cstdlib>
  #include <deque>
  #include <exception>
  #include <filesystem>
-@@ -837,7 +838,8 @@
+@@ -837,7 +840,8 @@
      TELA_CHECK(spec->convrot.value_or(true) && spec->convrot_groupsize == linear::convrot::k_group_size,
                 "magi2 weights: MoE convrot_w4a4 requires convrot=true and convrot_groupsize=256 for " + base);
      const TensorView& sc = st.at(base + ".weight_scale");
@@ -1107,7 +1167,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
                 "magi2 weights: MoE convrot_w4a4 weight_scale shape mismatch for " + base);
      slot.is_asym_w4a8 = true;
      slot.is_sym_int4 = true;
-@@ -876,7 +878,8 @@
+@@ -876,7 +880,8 @@
                 "magi2 weights: MoE asym shape mismatch for " + wkey);
      TELA_CHECK(cb.shape.size() == 1 && cb.shape[0] == expected_cb,
                 "magi2 weights: MoE asym codebook size mismatch for " + base);
@@ -1117,7 +1177,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
                 "magi2 weights: MoE asym s_channel shape mismatch for " + base);
      TELA_CHECK(srel.dtype == Dtype::f8_e4m3 && srel.shape.size() == 3 && srel.shape[0] == total_experts &&
                     srel.shape[1] == rows && srel.shape[2] == cols / gs,
-@@ -935,7 +938,8 @@
+@@ -935,7 +940,8 @@
        bc.scalar_f32 = static_cast<float>(read_scalar_f64(st, base + ".weight_scale"));
        piece.slices.push_back(bc);
      } else {
@@ -1127,7 +1187,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
                   "magi2 weights: MoE INT8 scale shape mismatch for " + base);
        const std::size_t sc_head_src = sc.bytes / static_cast<std::size_t>(total_heads);
        const std::size_t sc_head_off = static_cast<std::size_t>(head_idx) * sc_head_src;
-@@ -1054,7 +1058,7 @@
+@@ -1054,7 +1060,7 @@
    throw std::runtime_error("magi2 weights: unsupported MoE dtype " + std::string(dtype_name(w.dtype)) + " for " + wkey);
  }
  
@@ -1136,7 +1196,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
                            std::size_t dst_offset, std::size_t dst_bytes, Dtype src_dtype) {
    TELA_CHECK(checked::add(sub_offset, sub_bytes) <= t.bytes, "magi2 weights: GGUF tensor sub-slice out of bounds");
    SliceCopy sc{};
-@@ -1062,6 +1066,19 @@
+@@ -1062,6 +1068,19 @@
    sc.dst_offset = dst_offset;
    sc.dst_bytes = dst_bytes;
    sc.host_src = reinterpret_cast<const std::byte*>(t.data) + sub_offset;
@@ -1156,7 +1216,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
    sc.src_bytes = sub_bytes;
    sc.src_dtype = src_dtype;
    return sc;
-@@ -1084,7 +1101,7 @@
+@@ -1084,7 +1103,7 @@
    const std::size_t dst_bytes = checked::mul(expected_elems, sizeof(float));
    const std::size_t off = bump_align(piece.bytes, dst_bytes);
    const CopyOp op = (dt == Dtype::f32) ? CopyOp::raw : CopyOp::cast_to_f32;
@@ -1165,7 +1225,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
    return VecSlot{off, expected_elems};
  }
  
-@@ -1102,14 +1119,14 @@
+@@ -1102,14 +1121,14 @@
      const std::size_t dst_bytes = checked::mul(checked::mul(std::size_t(rows), std::size_t(cols)), sizeof(std::uint16_t));
      slot.data_offset = bump_align(piece.bytes, dst_bytes);
      const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
@@ -1182,7 +1242,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
    return slot;
  }
  
-@@ -1136,7 +1153,7 @@
+@@ -1136,7 +1155,7 @@
      slot.data_offset = bump_align(piece.bytes, dst_bytes);
      const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
      piece.slices.push_back(
@@ -1191,7 +1251,7 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
      return slot;
    }
    const auto qf = sw::detail::wire_quant_format(t.storage);
-@@ -1144,7 +1161,7 @@
+@@ -1144,7 +1163,7 @@
               "magi2 weights: unsupported GGUF MoE quant for " + key);
    slot.format = *qf;
    slot.data_offset = bump_align(piece.bytes, head_bytes);
@@ -1199,6 +1259,67 @@ diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/d
 +  piece.slices.push_back(make_gguf_slice(gguf, t, head_off, head_bytes, CopyOp::raw, slot.data_offset, head_bytes, Dtype::u8));
    return slot;
  }
+ 
+@@ -1723,14 +1742,10 @@
+   return max_bytes;
+ }
+ 
+-std::size_t tier2_stream_pin_reserve(const core::TierPlan& plan, const std::vector<PiecePlan>& pieces,
+-                                     std::size_t staging_reserve) {
+-  if (plan.disk_count <= 0) return 0u;
+-  if (plan.disk_count < 2) return staging_reserve;
+-  const std::size_t max_tier2_bytes = max_tier2_piece_bytes(plan, pieces);
+-  if (max_tier2_bytes == 0u) return staging_reserve;
+-  const std::size_t readahead_min = checked::mul(std::size_t{2}, PinnedUploader::slot_alloc_bytes(max_tier2_bytes));
+-  return checked::add(staging_reserve, readahead_min);
++std::size_t tier2_slot_bytes(const core::TierPlan& plan, const std::vector<PiecePlan>& pieces) {
++  if (plan.disk_count < studio_ra::minimum_depth) return 0u;
++  const auto bytes = max_tier2_piece_bytes(plan, pieces);
++  return bytes ? PinnedUploader::slot_alloc_bytes(bytes) : 0u;
+ }
+ 
+ void fill_tier1_slab_pieces(std::span<const int> slab_piece_ids, const core::TierPlan& plan,
+@@ -1889,19 +1904,22 @@
+   core::TierPlanInput tin{};
+   tin.vram_budget_bytes = vram_budget;
+   tin.host_pin_budget_bytes = pin_plan.host_pin_budget;
+-  tin.staging_pin_reserve_bytes = vram::sat_sub(staging_reserve, pin_plan.unused_host_pin);
+   tin.slab_max_bytes = opts_.slab_max_bytes;
+   tin.max_slabs = opts_.max_slabs;
+   tin.piece_align_bytes = k_align;
+   tin.order = opts_.placement_order;
+-  core::TierPlan next_plan = core::plan_tiers(specs, tin);
+-  std::size_t stream_reserve = tier2_stream_pin_reserve(next_plan, pieces, staging_reserve);
+-  if (next_plan.disk_count >= 2 && pin_plan.host_pin_budget > 0u && stream_reserve > staging_reserve) {
+-    tin.staging_pin_reserve_bytes = vram::sat_sub(stream_reserve, pin_plan.unused_host_pin);
+-    next_plan = core::plan_tiers(specs, tin);
+-    stream_reserve = tier2_stream_pin_reserve(next_plan, pieces, staging_reserve);
+-  }
+-  plan_ = std::move(next_plan);
++  const auto preference = os::env_var(studio_prefetch::variable);
++  const int request = studio_prefetch::parse(preference);
++  auto planning = studio_ra::plan(specs, tin, staging_reserve, pin_plan.unused_host_pin,
++                                  PinnedUploader::k_max_readahead_slots, request,
++                                  [&](const auto& placement) { return tier2_slot_bytes(placement, pieces); });
++  const std::size_t stream_reserve = planning.reserve_bytes;
++  plan_ = std::move(planning.tiers);
++  if (plan_.disk_count >= studio_ra::minimum_depth && os::env_var("TELA_STUDIO_PROGRESS") == "1") {
++    std::fprintf(stderr, "[magi2.readahead] requested=%s reserved_slots=%d pin_budget_mib=%zu slot_bytes=%zu disk_pieces=%d\n",
++                 request ? preference.c_str() : "auto", planning.reserved_slots, pin_plan.host_pin_budget >> 20u, tier2_slot_bytes(plan_, pieces),
++                 plan_.disk_count);
++  }
+ 
+   vram_offsets_.assign(pieces.size(), std::numeric_limits<std::size_t>::max());
+   stream_indices_.assign(pieces.size(), -1);
+@@ -2095,7 +2113,8 @@
+   const auto allowed_tier1_pin_bytes = [&]() -> std::size_t {
+     const std::size_t owned_pin = vram::sat_add(tier1_pinned_bytes(), uploader_ ? uploader_->pinned_bytes() : 0u);
+     const Tier1PinPlan pin = compute_tier1_pin_budget(opts_.device, budget, base_headroom, owned_pin);
+-    const std::size_t stream_reserve = tier2_stream_pin_reserve(plan_, pieces, staging_reserve);
++    const std::size_t stream_reserve = studio_ra::reserve(plan_.disk_count, staging_reserve,
++                                                           tier2_slot_bytes(plan_, pieces), studio_ra::minimum_depth);
+     return vram::sat_sub(pin.host_pin_budget, vram::sat_sub(stream_reserve, pin.unused_host_pin));
+   };
  
 diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipeline.cpp
 --- a/native/src/models/magi2/pipeline.cpp
@@ -1398,7 +1519,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
      if (win_plan.is_windowed() && !capture_hessians_.empty()) {
        throw parse::ValidationError("magi2: --capture-hessians is not supported with multi-window sampling",
                                     "capture-hessians");
-@@ -1424,8 +1501,18 @@
+@@ -1424,8 +1501,32 @@
          perf::state().note_once(step_cache_note_epoch, "magi2_window_step_cache_off", "blended_multi_window");
        }
  
@@ -1406,9 +1527,23 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
 +      auto beats =
            split_json_timeline(raw_prompt, win_plan, win_q, static_cast<double>(req.fps), extras_.is_window_rope_global);
 +      if (staged_text && !beats.split_active) {
-+        beats = studio_time::split(raw_prompt, win_plan, win_q, req.fps, req.seconds);
-+        if (beats.split_active) {
++        // Manual, prefix-pinned and sequential plans retain their original semantics.
++        const bool assign_once = win_plan.auto_windowed && extras_.window_frames == 0 &&
++                                 extras_.window_overlap == 0 && win_sched.seq_steps == 0;
++        studio_time::Assignment route;
++        beats = studio_time::split(raw_prompt, win_plan, win_q, req.fps, req.seconds,
++                                    assign_once ? &route : nullptr);
++        if (beats.split_active && !route.ordered) {
 +          log("window", std::format("timed-script cues={} windows={}", beats.beat_count, beats.texts.size()));
++        }
++        if (assign_once) {
++          if (!beats.split_active) log("window", "cue-owners mode=shared");
++          for (std::size_t i=0; i<route.windows.size(); ++i) {
++            const auto& w=route.windows[i];
++            log("window", std::format("cue-owners mode={} window={}/{} start_ms={} end_ms={} first={} last={}",
++                route.ordered ? "ordered" : "timed", i+1, route.windows.size(),
++                std::lround(1000*w.start), std::lround(1000*w.finish), w.first, w.last));
++          }
 +        }
 +      }
 +      if (studio_progress) {
@@ -1418,7 +1553,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
  
        std::vector<std::uint64_t> pic_masks;
        pic_masks.reserve(refs.pics.size() + refmods.images.size());
-@@ -1502,6 +1589,7 @@
+@@ -1502,6 +1603,7 @@
        }
  
        const double encode_ms = elapsed_ms(t_enc0);
@@ -1426,7 +1561,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        hud_base.encode_ms = encode_ms;
        hud_base.steps = eff_steps;
        hud_base.is_spark = want_spark_any ? 1 : 0;
-@@ -1518,6 +1606,7 @@
+@@ -1518,6 +1620,7 @@
        const std::size_t win_ae =
            checked::mul(static_cast<std::size_t>(win_a), static_cast<std::size_t>(cfg_.audio_in_channels));
        WorkloadShape win_wl{};
@@ -1434,7 +1569,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        win_wl.qkv_chunk = qkv_chunk_rows;
        std::size_t max_win_vid_all = win_ve;
        std::size_t max_win_aud_all = win_ae;
-@@ -1527,6 +1616,9 @@
+@@ -1527,6 +1630,9 @@
          const int rv = static_cast<int>(wi_in.ref_vid_rows.size() / static_cast<std::size_t>(cfg_.video_in_channels));
          const int ra = static_cast<int>(wi_in.ref_aud_rows.size() / static_cast<std::size_t>(cfg_.audio_in_channels));
          const ModalityPerm mp = build_modality_perm(win_nv, win_a, wi_in.l_text, ra, rv);
@@ -1444,7 +1579,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
          if (mp.total_rows > win_wl.total_rows) {
            win_wl.total_rows = mp.total_rows;
            win_wl.valid_rows = mp.total_rows;
-@@ -1541,12 +1633,18 @@
+@@ -1541,12 +1647,18 @@
          max_win_text_elems = std::max(max_win_text_elems, wi_in.text_feats.size());
          if (need_uncond) {
            const ModalityPerm mpu = build_modality_perm(win_nv, win_a, wi_in.l_text_uncond, 0, 0);
@@ -1463,7 +1598,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        }
        const int max_w_rows = std::max(win_wl.total_rows, win_wl.uncond_total_rows);
        win_wl.spark_enabled = want_spark_any && max_w_rows >= eff_attention.min_rows;
-@@ -1574,12 +1672,10 @@
+@@ -1574,12 +1686,10 @@
            .guidance = extras_.guidance,
            .step_cache = (win_sched.seq_steps == eff_steps) ? eff_attention.step_cache : plan::StepCache::off,
        });
@@ -1478,7 +1613,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
  
        const auto t_sample0 = Clock::now();
        const std::vector<float> init_vid_h = sample_standard_normal(vid_elems, stream_seed(req.seed, "base_video"));
-@@ -1606,6 +1702,7 @@
+@@ -1606,6 +1716,7 @@
        wreq.prefix_noise_aug = extras_.prefix_noise_aug;
        wreq.is_window_rope_global = extras_.is_window_rope_global;
        wreq.attention = eff_attention;
@@ -1486,7 +1621,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        wreq.has_dub = has_dub;
        wreq.has_forced_audio = has_forced_audio;
        wreq.sampler = extras_.sampler;
-@@ -1623,7 +1720,21 @@
+@@ -1623,7 +1734,21 @@
        wreq.planned_ring_slots = win_vp.ring_slots;
        wreq.cancel_flag = cancel_flag_;
  
@@ -1508,7 +1643,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
          if (!fn) return;
          hud_base.dit_ms = (hud_base.dit_ms < 0.0 ? 0.0 : hud_base.dit_ms) + step_ms_val;
          tela_progress_event ev = hud_base;
-@@ -1639,6 +1750,7 @@
+@@ -1639,6 +1764,7 @@
        hud_base.packed_rows = win_wl.total_rows;
        emit_hud(TELA_STAGE_SAMPLE_START);
        if (plan_resources_.cache) plan::sync(plan_resources_);
@@ -1516,7 +1651,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        WindowedSamplingResult wres =
            run_windowed_sampling(wreq, step_arena_, sampler_arena_, io_stage(), on_wstep, stream);
        const double sample_ms = elapsed_ms(t_sample0);
-@@ -1664,10 +1776,12 @@
+@@ -1664,10 +1790,12 @@
        const auto t_dec0 = Clock::now();
        if (is_decode_) {
          release_scratch(stream);
@@ -1529,7 +1664,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
          hud_base.decode_ms = elapsed_ms(t_dec0);
          attach_res_mid_frame(hud_base, res);
          emit_hud(TELA_STAGE_DECODE_DONE, hud_base.decode_ms);
-@@ -1744,6 +1858,7 @@
+@@ -1744,6 +1872,7 @@
      }
  
      const double encode_ms = elapsed_ms(t_enc0);
@@ -1537,7 +1672,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
      hud_base.encode_ms = encode_ms;
      hud_base.steps = eff_steps;
      emit_hud(TELA_STAGE_ENCODE_DONE, encode_ms);
-@@ -1879,9 +1994,9 @@
+@@ -1879,9 +2008,9 @@
        run_budget.host_pin_reserve_bytes = checked::add(
            run_budget.host_pin_reserve_bytes, plan::reuse_pin_bytes(reuse_cfg, plan_layout, plan_dims));
      }
@@ -1550,7 +1685,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
  
      if (plan_resources_.cache) plan::sync(plan_resources_);
      step_arena_.ensure(lay.total_bytes);
-@@ -2040,6 +2155,8 @@
+@@ -2040,6 +2169,8 @@
      obs_params.num_layers = cfg_.num_layers;
      obs_params.stop_after_step = extras_.stop_after_step;
      obs_params.preview_mode = preview_mode_;
@@ -1559,7 +1694,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
      obs_params.base_progress = hud_base;
      Magi2StepObserver step_observer(std::move(obs_params));
      dit_.set_observer(&step_observer);
-@@ -2112,7 +2229,9 @@
+@@ -2112,7 +2243,9 @@
        }
      };
  
@@ -1570,7 +1705,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
  
      SamplingRequest sreq{};
      sreq.d_vid = d_vid_lat;
-@@ -2146,6 +2265,7 @@
+@@ -2146,6 +2279,7 @@
      sreq.cancel_flag = cancel_flag_;
      sreq.observer = &step_observer;
  
@@ -1578,7 +1713,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
      run_sampling_loop(sreq, sampler_arena_, eval_velocity, on_step, stream);
      if (want_reuse && plan_resources_.cache) {
        plan::sync(plan_resources_);
-@@ -2178,15 +2298,21 @@
+@@ -2178,15 +2312,21 @@
      }
      stage.release_gpu();
      stage.release_staging();
@@ -1600,7 +1735,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
        hud_base.decode_ms = elapsed_ms(t_dec0);
        attach_res_mid_frame(hud_base, res);
        emit_hud(TELA_STAGE_DECODE_DONE, hud_base.decode_ms);
-@@ -2267,7 +2393,7 @@
+@@ -2267,7 +2407,7 @@
        return;
      }
      const std::size_t all_owned_vram = vram_mapped_bytes();
@@ -1609,7 +1744,7 @@ diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipe
      const std::size_t usable_v = vram::usable_bytes(device_, all_owned_vram, budget_cfg_.vram_cap_bytes, 0);
      const os::HostBudget hb = cuda::probe_host_budget(device_);
      const gpu::Snapshot snap = gpu::make_phase_snapshot({
-@@ -2346,15 +2472,141 @@
+@@ -2346,15 +2486,141 @@
      ensure_phase_budget(gpu::Phase::encode, qwen_vram, qwen_pin, stream);
    }
  
@@ -1957,18 +2092,101 @@ new file mode 100644
 +}
 +
 +}  // namespace tela::models::magi2::studio
+diff --git a/native/src/models/magi2/studio_readahead.h b/native/src/models/magi2/studio_readahead.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/studio_readahead.h
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include "core/checked.h"
++#include "core/studio_prefetch.h"
++#include "core/tier_plan.h"
++
++#include <algorithm>
++#include <cstddef>
++#include <span>
++#include <utility>
++
++namespace tela::models::magi2::studio_ra {
++
++inline constexpr int minimum_depth = 2;
++
++struct Allocation {
++  core::TierPlan tiers;
++  std::size_t reserve_bytes;
++  int reserved_slots;
++};
++
++constexpr std::size_t remaining(std::size_t budget, std::size_t used) noexcept {
++  return used < budget ? budget - used : 0u;
++}
++
++constexpr std::size_t reserve(int disk_count, std::size_t staging, std::size_t slot, int slots) {
++  if (disk_count <= 0) return 0;
++  if (disk_count < minimum_depth || slot == 0) return staging;
++  return checked::add(staging, checked::mul(slot, std::min(slots, disk_count)));
++}
++
++template <class SlotBytes>
++Allocation plan(std::span<const core::PieceSpec> specs, core::TierPlanInput input, std::size_t staging,
++                std::size_t unused_pin, int max_slots, int request, SlotBytes slot_bytes) {
++  auto place = [&](std::size_t required) {
++    input.staging_pin_reserve_bytes = remaining(required, unused_pin);
++    return core::plan_tiers(specs, input);
++  };
++
++  auto base = place(staging);
++  auto slot = slot_bytes(base);
++  auto floor = reserve(base.disk_count, staging, slot, minimum_depth);
++  if (floor <= staging || input.host_pin_budget_bytes == 0) {
++    return {std::move(base), floor, 0};
++  }
++  base = place(floor);
++  slot = slot_bytes(base);
++  floor = reserve(base.disk_count, staging, slot, minimum_depth);
++  const auto budget = input.host_pin_budget_bytes;
++  // Auto limits the additional disk traffic and the displacement of resident
++  // weights relative to the two-slot baseline. Manual requests trade those
++  // weights for read-ahead, but always stay inside the probed memory budget.
++  const auto extra_limit = request ? base.host_pinned_bytes
++                                   : std::min(base.host_pinned_bytes / 10u, base.disk_bytes / 40u);
++  max_slots = studio_prefetch::limit(max_slots, request);
++  const auto min_resident = base.host_pinned_bytes - extra_limit;
++  const auto allowance = remaining(budget, min_resident);
++  for (int depth = std::min(max_slots, base.disk_count); depth > minimum_depth && slot > 0; --depth) {
++    const auto requested = reserve(base.disk_count, staging, slot, depth);
++    if (remaining(requested, unused_pin) > allowance) continue;
++    auto next = place(requested);
++    if (next.disk_count < depth || next.vram_bytes != base.vram_bytes || next.vram_count != base.vram_count ||
++        next.host_pinned_bytes < min_resident ||
++        (!request && remaining(next.disk_bytes, base.disk_bytes) > extra_limit)) continue;
++    const auto actual_slot = slot_bytes(next);
++    if (actual_slot == 0) continue;
++    const auto actual = reserve(next.disk_count, staging, actual_slot, depth);
++    if (remaining(actual, unused_pin) > remaining(budget, next.host_pinned_bytes)) continue;
++    return {std::move(next), actual, depth};
++  }
++  const int depth = floor > staging && remaining(floor, unused_pin) <= remaining(budget, base.host_pinned_bytes)
++                      ? minimum_depth : 0;
++  return {std::move(base), floor, depth};
++}
++
++}  // namespace tela::models::magi2::studio_ra
 diff --git a/native/src/models/magi2/studio_timeline.h b/native/src/models/magi2/studio_timeline.h
 new file mode 100644
 --- /dev/null
 +++ b/native/src/models/magi2/studio_timeline.h
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,432 @@
 +#pragma once
 +#include "models/common/window.h"
 +#include <charconv>
 +#include <cstdlib>
++#include <initializer_list>
++#include <utility>
 +#include <string_view>
 +
-+// Lab only. Map standalone timestamp headings onto the actual sampling plan.
++// Align timestamped actions to the final sampling plan.
 +// User-delimited beats and structured JSON keep upstream precedence.
 +namespace tela::models::magi2::studio_time {
 +using sv = std::string_view;
@@ -2038,37 +2256,331 @@ new file mode 100644
 +  }
 +  return {};
 +}
++
++// Compute ownership only after the actual window positions are known.
++// A null Assignment keeps the original per-window clipping behaviour.
++struct Cue {
++  double a{}, b{};
++  std::size_t begin{},body{},end{};
++};
++struct WindowAssignment {
++  double start{},finish{};
++  int first{},last{};
++};
++struct Assignment {
++  bool ordered{};
++  std::vector<WindowAssignment> windows;
++};
++
++inline bool inline_heading(sv line, double& a, double& b, sv& body) {
++  auto v=line;
++  if (!number(v,a)) return false;
++  unit(v);
++  if (!(eat(v,"—") || eat(v,"–") || eat(v,"-") || eat(v,"~") || eat(v,"至") || eat(v,"～"))) return false;
++  if (!number(v,b) || b<=a) return false;
++  const bool cn=v.starts_with("秒");
++  if (!unit(v) || v.empty()) return false;
++  if (!eat(v,"：") && !eat(v,":") && !cn) {
++    const auto i=line.size()-v.size();
++    if (!i || (line[i-1]!=' ' && line[i-1]!='\t')) return false;
++  }
++  body=strip(v);
++  return !body.empty();
++}
++
++inline bool has_prefix(sv text, std::initializer_list<sv> prefixes) {
++  for (sv p:prefixes) if (text.starts_with(p)) return true;
++  return false;
++}
++inline bool numbered_shot(sv v) {
++  if (!(eat(v,"镜头") || eat(v,"分镜") || eat(v,"场景") || eat(v,"Shot ") || eat(v,"Scene "))) return false;
++  auto left=v.size();
++  for (;;) {
++    if (!v.empty() && v.front()>='0' && v.front()<='9') v.remove_prefix(1);
++    else if (!(eat(v,"一")||eat(v,"二")||eat(v,"三")||eat(v,"四")||eat(v,"五")||
++               eat(v,"六")||eat(v,"七")||eat(v,"八")||eat(v,"九")||eat(v,"十")||eat(v,"零"))) break;
++  }
++  if (left==v.size()) return false;
++  v=strip(v);
++  return v.empty() || v.starts_with(":") || v.starts_with("：");
++}
++
++// Recognize explicit ordering for storyboards or ordered actions.
++// Quoted sentences, ordinary descriptions and newlines alone do not qualify.
++inline bool ordered_cues(sv text, std::vector<Cue>& out, std::size_t& foot) {
++  bool shots=false, boundary=true;
++  int quoted=0;
++  for (std::size_t i=0;i<text.size();++i) {
++    auto rest=text.substr(i);
++    if (boundary && !quoted) {
++      if (rest.front()==' '||rest.front()=='\t'||rest.front()=='\r'||rest.front()=='\n') continue;
++      const auto line=strip(rest.substr(0,rest.find('\n')));
++      double a{},b{}; sv body;
++      if (heading(line,a,b)||inline_heading(line,a,b,body)) return false;
++      if (!out.empty() && global_note(line)) { foot=i; out.back().end=i; break; }
++      const bool shot=numbered_shot(line);
++      const bool first=has_prefix(line,{"首先","起初","一开始","最开始","先是","First, ","At first, ","Initially, "});
++      const bool next=has_prefix(line,{"然后","随后","接着","紧接着","再然后","最后","最终","接下来",
++                                      "Then ","Then, ","Next, ","After that, ","Finally, ","Finally "});
++      if ((out.empty() && (first||shot)) || (!out.empty() && (shots?shot:next))) {
++        if (out.size()>=512) return false;
++        if (!out.empty()) out.back().end=i;
++        else {
++          // A spoken line before an ordered list is not a shared setting.
++          const auto header=text.substr(0,i);
++          for (sv mark:{"“","「","『","说：","喊：","对白：","台词：","\"","«"})
++            if (header.find(mark)!=sv::npos) return false;
++          shots=shot;
++        }
++        out.push_back({0,0,i,i,text.size()});
++      }
++      boundary=false;
++    }
++    if (rest.front()=='"' && (i==0||text[i-1]!='\\')) quoted=quoted?0:1;
++    if (has_prefix(rest,{"“","「","『"})) ++quoted;
++    if (has_prefix(rest,{"”","」","』"}) && quoted>0) --quoted;
++    if (!quoted) {
++      if (rest.front()=='\n' || rest.front()==';' || rest.front()=='!' || rest.front()=='?' ||
++          (rest.front()=='.' && rest.size()>1 && rest[1]==' ')) boundary=true;
++      if (has_prefix(rest,{"。","！","？","；"})) {boundary=true; i+=2;}
++    }
++  }
++  if (out.size()<2 || quoted) return false;
++  for (std::size_t k=0;k<out.size();++k) {
++    auto& p=out[k];
++    if (strip(text.substr(p.body,p.end-p.body)).empty()) return false;
++  }
++  return true;
++}
++// A single ordinary description stays global. Split longer scripts only at
++// complete sentence/paragraph boundaries outside quotes and brackets.
++inline bool common_setting(sv s) {
++  return global_note(s) || has_prefix(s,{"人物设定","角色设定","场景设定","背景设定","画面风格","整体风格",
++    "人物：","角色：","场景：","背景：","风格：","画风：","环境：","镜头风格：","摄影：","光线：",
++    "人物:","角色:","场景:","背景:","风格:","画风:","环境:","镜头风格:","摄影:","光线:",
++    "Characters:","Setting:","Style:","Scene:","Background:","Camera:","Lighting:"});
++}
++
++inline bool sentences(sv text, std::vector<Cue>& out, std::size_t& foot) {
++  struct Pair { sv a,b; };
++  static constexpr Pair pairs[]={{"“","”"},{"‘","’"},{"「","」"},{"『","』"},{"【","】"},
++                                 {"（","）"},{"(",")"},{"[","]"},{"\"","\""},{"«","»"}};
++  bool dialogue=false;
++  std::vector<sv> close;
++  std::size_t begin=0;
++  auto take=[&](std::size_t end) {
++    sv body=strip(text.substr(begin,end-begin));
++    begin=end;
++    if (body.empty()) return true;
++    if (out.size()>=512) return false;
++    const auto where=static_cast<std::size_t>(body.data()-text.data());
++    if (common_setting(body)) {
++      if (!out.empty() && foot==text.size()) {foot=where;out.back().end=where;}
++      return true;
++    }
++    if (foot!=text.size()) return false;
++    out.push_back({0,0,where,where,where+body.size()});
++    return true;
++  };
++  for (std::size_t i=0;i<text.size();) {
++    auto rest=text.substr(i);
++    if (rest.front()=='\\' && rest.size()>=2 && rest[1]=='"') {i+=2;continue;}
++    if (!close.empty() && rest.starts_with(close.back())) {
++      i+=close.back().size(); close.pop_back();
++      if (close.empty() && i<text.size() && has_prefix(text.substr(i),{"随后","接着","然后","最后","紧接着"}))
++        if (!take(i)) return false;
++      continue;
++    }
++    bool opened=false;
++    for (const auto& quote:pairs) {
++      if (!rest.starts_with(quote.a)) continue;
++      if (close.size()>=64) return false;
++      if (has_prefix(rest,{"“","‘","「","『","\"","«"})) dialogue=true;
++      close.push_back(quote.b); i+=quote.a.size(); opened=true; break;
++    }
++    if (opened) continue;
++    if (!close.empty()) {++i; continue;}
++    if (rest.front()=='\n' || rest.front()=='\r') {
++      if (!take(i+1)) return false;
++      ++i; continue;
++    }
++    std::size_t stop=0;
++    if (has_prefix(rest,{"。","！","？","；"})) stop=3;
++    else if (has_prefix(rest,{"!","?",";"})) stop=1;
++    else if (rest.front()=='.' && i>0 && rest.size()>1 && rest[1]==' ') {
++      const auto head=text.substr(begin,i-begin);
++      const auto word=head.substr(head.find_last_of(" \t\n")+1);
++      if (word.size()>1 && word!="Mr" && word!="Dr" && word!="Mrs" && word!="Ms" &&
++          word!="Prof" && word!="e.g" && word!="i.e") stop=1;
++    } else if (has_prefix(rest,{"，然后","，接着","，随后","，最后","，紧接着"})) stop=3;
++    if (!stop) {++i; continue;}
++    i+=stop;
++    while (i<text.size()) {
++      if (has_prefix(text.substr(i),{"。","！","？","；"})) i+=3;
++      else if (has_prefix(text.substr(i),{"!","?",";"})) ++i;
++      else break;
++    }
++    if (!take(i)) return false;
++  }
++  if (!close.empty() || !take(text.size())) return false;
++  return out.size()>=2 || (out.size()==1 && dialogue);
++}
++
++inline window::PromptBeats assign_cues(sv text, const window::Plan& plan, const window::Quantum& q,
++                                      double fps, double seconds, const std::vector<Cue>& parts,
++                                      sv intro, sv notes, bool zh, bool ordered, Assignment& report) {
++  std::vector<WindowAssignment> timings;
++  timings.reserve(plan.windows.size());
++  for (const auto& win:plan.windows) {
++    const double start=double(win.video_begin/q.stride_tokens)*q.stride_frames/fps;
++    const auto frames=q.base_frames+(win.video_len-q.base_tokens)/q.stride_tokens*q.stride_frames;
++    const double finish=timings.size()+1==plan.windows.size()?seconds:std::min(seconds,start+frames/fps);
++    if (start>=finish || (!timings.empty() && start<=timings.back().start)) return {};
++    timings.push_back({start,finish});
++  }
++
++  // With no clock in the script, split the ordered text at the nearest
++  // sentence to each handoff. Clamp to leave one sentence per window when
++  // possible. Fewer sentences than windows means continuation, never replay.
++  if (ordered) {
++    window::PromptBeats result;
++    result.beat_count=static_cast<int>(parts.size());
++    std::size_t begin=0,bytes=0;
++    for (std::size_t wi=0;wi<timings.size();++wi) {
++      auto& w=timings[wi];
++      const auto remaining=timings.size()-wi-1;
++      const double handoff=remaining?(w.finish+timings[wi+1].start)/2:seconds;
++      const double target=double(parts.size())*handoff/seconds;
++      const auto end=parts.size()>=timings.size()
++          ? std::clamp(static_cast<std::size_t>(std::lround(target)),begin+1,parts.size()-remaining)
++          : std::min(parts.size(),static_cast<std::size_t>(std::ceil(target-1.e-8)));
++      std::string local(intro);
++      if (!local.empty()) local+="\n\n";
++      if (end>begin) {
++        w.first=static_cast<int>(begin+1); w.last=static_cast<int>(end);
++        for (auto k=begin;k<end;++k) {
++          if (k>begin) local+="\n";
++          local+=strip(text.substr(parts[k].body,parts[k].end-parts[k].body));
++        }
++      } else {
++        local+=zh?"延续已有的动作、姿态和声音，保持运动方向，避免重演或复述。":
++                  "Continue the ongoing motion, posture and sound without restarting the action or repeating dialogue.";
++      }
++      if (!notes.empty()) {local+="\n\n";local+=notes;}
++      bytes+=local.size();
++      if (local.empty() || bytes>4u*1024u*1024u) return {};
++      result.texts.push_back(std::move(local));
++      begin=end;
++    }
++    if (begin!=parts.size()) return {};
++    result.split_active=true;
++    report={true,std::move(timings)};
++    return result;
++  }
++
++  // Place the complete action once, preferring longest coverage. Equal coverage
++  // goes to the closest centre, then the earlier window.
++  std::size_t previous=0;
++  constexpr double eps=1e-7;
++  for (std::size_t k=0;k<parts.size();++k) {
++    const auto& p=parts[k];
++    double best=0,dist=0;
++    std::size_t pick=timings.size();
++    for (std::size_t i=0;i<timings.size();++i) {
++      const auto& w=timings[i];
++      const double overlap=std::min(p.b,w.finish)-std::max(p.a,w.start);
++      if (overlap<.0005) continue;
++      const double d=std::abs((p.a+p.b)-(w.start+w.finish));
++      if (overlap>best+eps || (std::abs(overlap-best)<=eps && d+eps<dist)) {
++        best=overlap; dist=d; pick=i;
++      }
++    }
++    if (pick>=timings.size() || pick<previous) return {};
++    previous=pick;
++    auto& w=timings[pick];
++    w.last=static_cast<int>(k+1);
++    if (!w.first) w.first=w.last;
++  }
++
++  window::PromptBeats result;
++  result.beat_count=static_cast<int>(parts.size());
++  std::size_t bytes=0;
++  for (std::size_t wi=0;wi<timings.size();++wi) {
++    const auto& w=timings[wi];
++    std::string local(intro);
++    auto emit=[&](double from,double to,sv body) {
++      if (to<=from+eps) return;
++      if (!local.empty()) local+="\n\n";
++      local+=stamp(from-w.start)+(zh?"—":"-")+stamp(to-w.start)+(zh?"秒\n":"s\n");
++      local+=body;
++    };
++    const auto continuation=zh?"延续已有的动作、姿态和声音，保持运动方向，避免重演或复述。":
++        "Continue the ongoing motion, posture and sound without restarting the action or repeating dialogue.";
++    const auto transition=zh?"保持当前人物状态、运动方向和环境声，平稳衔接下一段。":
++        "Maintain the current pose, movement and ambience into the next action.";
++    if (!w.first) {
++      emit(w.start,w.finish,wi?continuation:transition);
++    } else {
++      const auto first=static_cast<std::size_t>(w.first-1);
++      const auto last=static_cast<std::size_t>(w.last-1);
++      if (first && parts[first].a-w.start>=.5/fps) emit(w.start,parts[first].a,continuation);
++      for (std::size_t k=first;k<=last;++k) {
++        const auto& p=parts[k];
++        emit(std::max(w.start,p.a),std::min(w.finish,p.b),strip(text.substr(p.body,p.end-p.body)));
++      }
++      if (last+1<parts.size() && w.finish-parts[last].b>=.5/fps) emit(parts[last].b,w.finish,transition);
++    }
++    if (!notes.empty()) {local+="\n\n";local+=notes;}
++    bytes+=local.size();
++    if (local.empty() || bytes>4u*1024u*1024u) return {};
++    result.texts.push_back(std::move(local));
++  }
++  result.split_active=true;
++  report={ordered,std::move(timings)};
++  return result;
++}
++
 +inline window::PromptBeats split(sv text, const window::Plan& plan, const window::Quantum& q,
-+                                  double fps, double seconds) {
++                                  double fps, double seconds, Assignment* report=nullptr) {
++  if (report) *report={};
 +  text=strip(text);
 +  if (!plan.is_windowed() || text.empty() || text.size()>65536 || plan.windows.size()>1024 ||
 +      text.starts_with('{') || text.starts_with('[') || text.find('|')!=sv::npos ||
 +      !std::isfinite(fps) || fps<=0 || !std::isfinite(seconds) || seconds<=0 || q.stride_tokens<=0) return {};
-+  struct Beat { double a,b; std::size_t begin,body,end; };
-+  std::vector<Beat> parts;
++  std::vector<Cue> parts;
 +  std::size_t foot=text.size();
 +  for (std::size_t start=0;start<text.size();) {
 +    const auto end=std::min(text.size(),text.find('\n',start));
 +    const auto line=strip(text.substr(start,end-start));
 +    double a{},b{};
-+    if (heading(line,a,b)) {
++    sv inline_body;
++    if (heading(line,a,b) || (report && inline_heading(line,a,b,inline_body))) {
 +      if (foot!=text.size() || parts.size()>=512 || (!parts.empty() && std::abs(parts.back().b-a)>.001)) return {};
 +      if (!parts.empty()) parts.back().end=start;
-+      parts.push_back({a,b,start,std::min(end+1,text.size()),text.size()});
++      const auto body=inline_body.empty()?std::min(end+1,text.size()):static_cast<std::size_t>(inline_body.data()-text.data());
++      parts.push_back({a,b,start,body,text.size()});
 +    } else if (!parts.empty() && foot==text.size() && global_note(line)) {
 +      foot=start; parts.back().end=foot;
 +    }
 +    start=end+1;
 +  }
-+  if (parts.size()<2 || parts[0].a!=0 || std::abs(parts.back().b-seconds)>0.5/fps+.001) return {};
++  const bool ordered=report && parts.empty();
++  if (ordered && !ordered_cues(text,parts,foot)) {
++    parts.clear(); foot=text.size();
++    if (!sentences(text,parts,foot)) return {};
++  }
++  if (!ordered && (parts.size()<2 || parts[0].a!=0 ||
++      std::abs(parts.back().b-seconds)>(report?1.:.5)/fps+.001)) return {};
 +  for (auto& p:parts) if (p.body>=p.end || strip(text.substr(p.body,p.end-p.body)).empty()) return {};
-+  const bool zh=text.substr(parts[0].begin,parts[0].body-parts[0].begin).find("秒")!=sv::npos;
++  const bool zh=ordered ? std::any_of(text.begin(),text.end(),[](unsigned char ch){return ch>=0xe3 && ch<=0xe9;})
++                        : text.substr(parts[0].begin,parts[0].body-parts[0].begin).find("秒")!=sv::npos;
 +  auto intro=strip(text.substr(0,parts.front().begin));
 +  // Remove a redundant whole-clip duration only if it matches exactly.
 +  sv candidate=intro; double stated{};
 +  if (number(candidate,stated) && std::abs(stated-seconds)<.001 && unit(candidate) &&
 +      (eat(candidate,"，") || eat(candidate,","))) intro=candidate;
 +  const auto notes=strip(text.substr(foot));
++  if (report) return assign_cues(text,plan,q,fps,seconds,parts,intro,notes,zh,ordered,*report);
 +  window::PromptBeats out{};
 +  out.beat_count=static_cast<int>(parts.size());
 +  std::size_t bytes=0;

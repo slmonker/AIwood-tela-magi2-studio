@@ -4,9 +4,9 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**R4 update**　[VRAM, window continuity and timed prompts](#r4-sampling-and-window-continuity) ·　[Expert chunk size and VRAM estimates](#expert-chunk-size) · [First and last frames and multiple references](#first-and-last-frames-and-multiple-references)
+**R5 update · [Automatic prompt splitting for long videos](#r5-automatic-prompt-splitting-for-long-videos)**　Write one script and let Studio assign each action and line before sampling. See also [disk read-ahead](#disk-read-ahead-buffers) and [expert chunk size](#expert-chunk-size).
 
-**[Windows x64 standard edition · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · R5 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r5)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
 **[RTX 20 series experiment · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　W4A8 and INT8 only, on port 3075. This ZIP excludes RTX interpolation and VOVR. A full render on RTX 20 hardware remains unverified. Use the standard edition above for RTX 30 / 40 / 50 cards.
 
@@ -76,21 +76,44 @@ Both runs used the same source prompt and seed 42. Both runs used dual-drive rea
   </tr>
 </table>
 
-## R4 sampling and window continuity
+## R5 automatic prompt splitting for long videos
+
+**Write one script. Studio assigns actions and dialogue to the windows the engine actually uses.** Select **Text to video → Euler → Auto windows → Joint sampling at every step**, then generate. You can leave **Split prompt** untouched. The original text stays in the editor.
+
+Before sampling, the engine uses available VRAM and job settings to determine each window’s start and end. If the entire clip fits in one window, it keeps the full prompt. Otherwise it builds one prompt block per window.
+
+- **Timed scripts** — Start at zero and cover the clip without gaps. Put each cue on a new line. The window covering the largest portion of a cue gets its full action and dialogue. Ties favor the closest window center. The adjacent window gets a continuity instruction so the same line is assigned only once.
+- **Untimed scripts** — Studio groups paragraphs and complete sentences in order, keeping quoted dialogue together. If there are fewer actions than windows, the remaining windows continue the motion. A single scene description can apply across the clip.
+- **Manual control** — Explicit ` || ` segments, structured JSON and manual windows retain their existing behavior. Time gaps or a script duration that differs from the clip can cause a fallback to the full prompt. Check the **Activity log**.
+
+In this 10-second example, the opening description sets the character and location for all windows.
+
+```text
+At dawn, the camera follows a girl in a blue coat along a ferry landing.
+0–3s: She walks to the end of the wooden pier.
+3–6s: She stops and calls across the river, “Is the ferry coming?”
+6–10s: She listens. A single horn sounds in the fog.
+```
+
+**Check the assignments** in the Activity log. These two 25-second runs used the same window spans. The windows shared frames from 10.72 to 14.28 seconds, while each cue went to just one window.
+
+| Window | Time in clip | Nine cues | Seven cues |
+| --- | --- | --- | --- |
+| 1 | 0–14.28 s | 1–4 | 1–3 |
+| 2 | 10.72–25 s | 5–9 | 4–7 |
+
+Window count varies with the job and available VRAM. Assigning a cue once reduces repeated instructions. The model can still repeat actions or dialogue. Existing demos reflect the versions and settings noted for each clip.
+
+## Disk read-ahead buffers
+
+Under **Sampling and memory**, use **Auto** or set a ceiling of 2, 4, 6 or 8 buffers. The main engine checks free system RAM, the pinned-memory budget and weight chunk size. It can reduce the count under memory pressure. Read-ahead shares memory with resident weights, so a higher ceiling may not improve speed. Check the actual count and pinned RAM in the **Activity log**.
+
+## VRAM and window continuity
 
 The main engine now uses [Tela v0.6.4](https://github.com/sfumato-ai/tela/releases/tag/v0.6.4). Studio selects the appropriate engine for each model. The compatibility engine is unchanged.
 
 - **Single-window VRAM**　Sampling stages share temporary storage when their lifetimes do not overlap. The desktop and preview reserves stay in place. If memory is tight, disable live preview or try automatic windows.
 - **Window continuity**　For Euler text-to-video, enable automatic or manual windows. The default joint mode updates shared frames at every sampling step to reduce visible seams. Other options include a fixed prefix, a warm-up before joint sampling and the original engine behavior. Automatic mode can rebalance unusually short final windows.
-- **Timed prompts**　Put consecutive time ranges on separate lines. Each window receives the descriptions that overlap its time range. Manual `||` segments and JSON keep their original behavior. For a continuous shot, keep camera position, framing and motion consistent across segments.
-
-```text
-Track the same train in one continuous shot.
-0–5s
-The train travels along a river valley.
-5–10s
-The camera moves smoothly back as the train reaches a stone bridge.
-```
 
 ## Expert chunk size
 
@@ -119,10 +142,10 @@ Check the log for the requested and actual sizes. Memory pressure or short input
 Open PowerShell in your downloads folder and run the command below. The result should match the hash shown here, ignoring letter case.
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip).Hash
 ```
 
-`0fa5d29f58455651528e6f54061ddd928add57e98406ca6719fdbac289133683`
+`248a898200cf4dde7bb4c21baff862f61f4cdee766ae0a916ec9d1b0f38a34c1`
 
 </details>
 
@@ -148,7 +171,7 @@ These two runs used an RTX 5090 D, W4A8, 480p, 12.5 fps, and 16 steps. Times cov
 
 ## Long clips and previews
 
-- **Split prompt** inserts ` || ` at line breaks or sentence boundaries. For example, `The camera follows a mountain road at dawn || A lake comes into view around the bend`. Each segment applies to one window when the engine actually divides the clip. Separators do not specify durations.
+- **Manual segments** — Use **Split prompt** to insert ` || ` at line breaks or sentence boundaries. For example, `The camera follows a mountain road at dawn || A lake comes into view around the bend`. Each segment applies to one window when the engine actually divides the clip. Separators do not specify durations.
 - **Live preview** can show the current window or a combined timeline. This build corrects color mapping for the 48-channel latent preview. Early steps may look blurry. Check the decoded output for final color and detail.
 - **Long clips** can be set to 120 seconds on supported models. Windowed generation does not save resumable sampling checkpoints. Test audio and the output path on a short clip first. This build fixes a failure when reading shared EAR audio weights.
 - **Framing and finishing** include 16:9, 9:16, 1:1, 4:3, 3:4, and 21:9. Enable Refiner before generating the source clip. RTX 2× interpolation requires a supported RTX 40 or 50 series configuration.
@@ -172,8 +195,8 @@ Download the entire `w4a8_sharded` folder from [Alissonerdx on ModelScope](https
 
 **[Download VOVR weights on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)** · [Quark mirror](https://pan.quark.cn/s/5e3cc6d18182) · [SHA-256 checksums](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
-- **VOVR offline edition R4** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
-- **The 142.7 MiB standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
+- **VOVR offline edition R5** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
+- **The R5 standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
 
 **Where to put the files in Studio**　Open the folder containing `Start-Studio.cmd`. Place the `.safetensors` files directly in its `VOVR\models\` subfolder on any writable local drive. The downloads follow the ComfyUI layout. Copy just the files from `diffusion_models`, `vae` and `clip_vision`, keeping the original filenames.
 
@@ -204,7 +227,7 @@ Thanks to [PolyU-VCLab for VOVR](https://github.com/PolyU-VCLab/VOVR) and [Meta 
 <details>
 <summary>Building the expert chunk feature from source</summary>
 
-Follow the [build instructions](使用说明.md#r4-原生引擎构建--native-build) to apply the [combined patch](tools/tela-studio-v064-combined.patch) once to Tela v0.6.4. See the [build manifest](tools/064-build.json) for checksums. The standard ZIP contains both compiled engines.
+Follow the [build instructions](使用说明.md#r5-原生引擎构建--native-build) to apply the [combined patch](tools/tela-studio-v064-combined.patch) once to Tela v0.6.4. See the [build manifest](tools/064-build.json) for checksums. The standard ZIP contains both compiled engines.
 
 </details>
 

@@ -32,6 +32,13 @@ const one = (x, options)=> options.includes(x) ? x : fail('不支持的参数 '+
 const file = f=>{try{return fs.statSync(f).isFile()}catch{return false}};
 const gb=1024**3;
 const expertChunkKey='TELA_STUDIO_MOE_CHUNK_ROWS';
+const prefetchKey='TELA_MAGI2_PREFETCH_SLOTS';
+function prefetchSetting(value='auto',engine){
+  if(['2','4','6','8'].includes(value))value=Number(value);
+  if(!['auto',2,4,6,8].includes(value))fail('磁盘预读缓冲区只支持自动或 2、4、6、8 个。');
+  if(value!=='auto'&&engine!=='upstream')fail('当前引擎不支持手动磁盘预读，请选择自动。');
+  return value;
+}
 function expertRows(value=0,engine){
   if(![0,1024,2048,4096,8192].includes(value))fail('专家分块只支持自动、1024、2048、4096 或 8192 行。');
   if(value&&engine==='fitq')fail('FITQ 不支持手动专家分块，请选择自动。');
@@ -39,7 +46,7 @@ function expertRows(value=0,engine){
 }
 // The two Windows engines have the same version tag. Check their own .rdata
 // strings separately and skip the much larger embedded CUDA binaries.
-function hasExpertOption(exe,size){
+function hasNativeOption(exe,size,envKey){
   const fd=fs.openSync(exe,'r');
   try{
     const hdr=Buffer.alloc(4096),n=fs.readSync(fd,hdr,0,hdr.length,0);
@@ -53,7 +60,7 @@ function hasExpertOption(exe,size){
       if(hdr.toString('latin1',row,row+8)!=='.rdata\0\0')continue;
       const start=hdr.readUInt32LE(row+20),end=start+hdr.readUInt32LE(row+16);
       if(end>size)return false;
-      const buffer=Buffer.allocUnsafe(128*1024),marker=Buffer.from(expertChunkKey+'\0','ascii');
+      const buffer=Buffer.allocUnsafe(128*1024),marker=Buffer.from(envKey+'\0','ascii');
       for(let pos=start;pos<end;pos+=buffer.length-marker.length+1){
         const length=Math.min(end-pos,buffer.length);
         if(fs.readSync(fd,buffer,0,length,pos)!==length)return false;
@@ -63,7 +70,7 @@ function hasExpertOption(exe,size){
     return false;
   }finally{fs.closeSync(fd)}
 }
-function expertSupport(){
+function nativeSupport(envKey){
   const cache=new Map();
   return exe=>{
     try{
@@ -72,7 +79,7 @@ function expertSupport(){
       const key=[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join('/');
       const saved=cache.get(exe);
       if(saved?.key===key)return saved.supported;
-      const supported=hasExpertOption(exe,Number(st.size));
+      const supported=hasNativeOption(exe,Number(st.size),envKey);
       cache.set(exe,{key,supported});
       return supported;
     }catch{return false}
@@ -153,12 +160,13 @@ export function normalize(input) {
   const seconds=typeof input.seconds==='number'||typeof input.seconds==='string'?Number(input.seconds):NaN;
   if(input.engine!==undefined)one(input.engine,['compat','upstream','fitq']);
   const expertChunk=expertRows(input.expertChunk,input.engine);
+  const prefetchSlots=prefetchSetting(input.prefetchSlots,input.engine);
   const limit=input.engine==='upstream'?120:maxSeconds;
   if(!Number.isInteger(seconds)||seconds<1||seconds>limit)fail('生成时长应为 1 到 '+limit+' 秒的整数。');
   const sound=input.audioRef===undefined?{}:{audioRef:referencePath('audio',input.audioRef)};
   const params={model,mode,res,aspect,width,height,prompt,steps,seed,...sound,...acceleration(input),...previewSettings(input,steps),seconds,refine:settings(input,width,height),
     fps:one(Number(input.fps),[12.5,25]),vram:budget(input.vram),ram:budget(input.ram),
-    audio:input.audio===true,spark:input.spark===true,expertChunk,
+    audio:input.audio===true,spark:input.spark===true,expertChunk,...(input.engine==='upstream'?{prefetchSlots}:{}),
     sparkMode:one(input.sparkMode===undefined?'classic':input.sparkMode,['grouped','classic']),
     topk:one(Number(input.topk??0.25),[0.25,0.3,0.4,0.5,1]),frame:String(input.frame||''),...(input.lastFrame?{lastFrame:input.lastFrame,hasLastFrame:true}:{}),refs};
   if(input.engine==='fitq')return normalizeFitq(input,params);
@@ -380,7 +388,7 @@ function setDevice(env,uuid){
 export function refinerEnv(env,budgets,check=false){
   const child=previewEnv(env);
   for(const key of Object.keys(child)){
-    if([jobKey,retryKey,studioPinCap,expertChunkKey,refinerVram,refinerReserve,'TELA_STUDIO_PROGRESS'].includes(key.toUpperCase()))delete child[key];
+    if([jobKey,retryKey,studioPinCap,expertChunkKey,prefetchKey,refinerVram,refinerReserve,'TELA_STUDIO_PROGRESS'].includes(key.toUpperCase()))delete child[key];
   }
   setDevice(child,check?'-1':budgets?.deviceUUID);
   if(!check){
@@ -391,10 +399,12 @@ export function refinerEnv(env,budgets,check=false){
   }
   return child;
 }
-export function renderEnv(env,budgets,previewStep=0,engine='compat',expertChunk=0){
+export function renderEnv(env,budgets,previewStep=0,engine='compat',expertChunk=0,prefetchSlots='auto'){
   const childEnv={...previewEnv(env,previewStep),TELA_STUDIO_PROGRESS:'1'};
-  for(const k of Object.keys(childEnv))if([jobKey,retryKey,studioPinCap,expertChunkKey,refinerVram,refinerReserve].includes(k.toUpperCase()))delete childEnv[k];
+  for(const k of Object.keys(childEnv))if([jobKey,retryKey,studioPinCap,expertChunkKey,prefetchKey,refinerVram,refinerReserve].includes(k.toUpperCase()))delete childEnv[k];
   if(expertRows(expertChunk,engine))childEnv[expertChunkKey]=String(expertChunk);
+  const slots=prefetchSetting(prefetchSlots,engine);
+  if(engine==='upstream')childEnv[prefetchKey]=String(slots);
   setDevice(childEnv,budgets.deviceUUID);
   if(Number.isSafeInteger(budgets.reserveMiB)&&budgets.reserveMiB>0)childEnv[autoReserveKey]=String(budgets.reserveMiB);
   if(budgets.streaming&&budgets.reserveMiB)childEnv[retryKey]='1';
@@ -415,6 +425,37 @@ const cacheActions=Object.freeze({
   hold:'显存小幅波动，保留缓存',
   rebalance:'将按显存缺口重新分配权重预算'
 });
+// Reservation is a plan. Only the uploader reports the active disk buffers.
+export function prefetchSummary(line,j){
+  if(line.startsWith('[magi2.readahead]')){
+    const m=/^\[magi2\.readahead\] requested=(auto|[2468]) reserved_slots=([0-8]) pin_budget_mib=(\d{1,12}) slot_bytes=(\d{1,15}) disk_pieces=(\d{1,12})$/.exec(line);
+    if(!m)return '';
+    const plan='磁盘预读 · '+(m[1]==='auto'?'自动':'请求 '+m[1]+' 个')+' · 计划预留 '+m[2]+' 个 · 单个 '+Math.ceil(Number(m[4])/1048576)+' MiB';
+    if(j.prefetchPlan===plan)return '';
+    j.prefetchPlan=plan;
+    return plan;
+  }
+  if(!line.startsWith('[lab.buffers]'))return null;
+  const m=/^\[lab\.buffers\] disk_slots=([0-8]) disk_pinned=([01]) disk_pin_bytes=(\d{1,15})(?: |$)/.exec(line);
+  if(!m)return '';
+  j.effectivePrefetchSlots=Number(m[1]);
+  j.prefetchPinned=m[2]==='1';
+  j.prefetchPinMiB=Math.round(Number(m[3])/1048576);
+  const report='磁盘预读 · 实际 '+m[1]+' 个 · '+(j.prefetchPinned?'锁页系统内存 '+j.prefetchPinMiB+' MiB':j.effectivePrefetchSlots?'普通系统内存':'未启用');
+  if(j.prefetchReport===report)return '';
+  j.prefetchReport=report;
+  return report;
+}
+// Only format window and cue numbers. Never expose the native log prefix or prompt text.
+function cueSummary(line){
+  if(/\bcue-owners mode=shared$/.test(line))return '自动分窗 · 各窗共用整段提示词';
+  const m=/\bcue-owners mode=(timed|ordered) window=(\d{1,4})\/(\d{1,4}) start_ms=(\d{1,6}) end_ms=(\d{1,6}) first=(\d{1,4}) last=(\d{1,4})$/.exec(line);
+  if(!m)return '';
+  const [index,total,start,end,first,last]=m.slice(2).map(Number);
+  if(total<2||total>1024||index<1||index>total||end<=start||first>last||(!first&&last))return '';
+  const cues=first?'第 '+first+(first===last?'':'–'+last)+' 段':'仅延续前窗';
+  return (m[1]==='timed'?'按时间':'按顺序')+' · 第 '+index+'/'+total+' 窗 · '+start/1000+'–'+end/1000+' 秒 · '+cues;
+}
 function cacheSummary(line){
   const limits=/^\[magi2\.cache\] target_mib=(\d{1,20}) trigger_mib=(\d{1,20}) floor_mib=(\d{1,20})$/.exec(line);
   if(limits)return '显存预留目标 '+limits[1]+' MiB · 缓存回退触发线 '+limits[2]+' MiB · 安全底线 '+limits[3]+' MiB';
@@ -475,7 +516,12 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   const join=(...a)=>path.join(root,...a);
   const native=join('bin','tela.exe'), checker=join('bin','tela-check.exe');
   const nextNative=join('bin','tela-next.exe');
-  const acceptsExpertRows=expertSupport();
+  const acceptsExpertRows=nativeSupport(expertChunkKey);
+  const acceptsPrefetch=nativeSupport(prefetchKey);
+  function requirePrefetch(exe,slots){
+    if(slots&&slots!=='auto'&&(exe!==nextNative||!acceptsPrefetch(exe)))
+      fail('当前引擎不支持手动磁盘预读，请选择自动。');
+  }
   function requireExpertRows(exe){
     if(!acceptsExpertRows(exe))fail('当前引擎不支持手动专家分块，请更新引擎或选择自动。');
   }
@@ -495,7 +541,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       TELA_OFFLINE:'1',TELA_PRELOAD_CODECS:'0',TELA_FFMPEG:runtime.ffmpeg,TELA_FFPROBE:runtime.ffprobe,
       HF_HUB_OFFLINE:'1',NO_COLOR:'1',CUDA_CACHE_PATH:join('cache','cuda'),TEMP:join('cache'),TMP:join('cache')};
     // Windows resolves environment keys without regard to case.
-    for(const k of Object.keys(env))if(['PATH',expertChunkKey].includes(k.toUpperCase()))delete env[k];
+    for(const k of Object.keys(env))if(['PATH',expertChunkKey,prefetchKey].includes(k.toUpperCase()))delete env[k];
     env.PATH=[...runtime.binDirs,process.env.PATH].filter(Boolean).join(path.delimiter);
     return env;
   }
@@ -527,6 +573,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     return {...snapshot.info,dualDisk:dualStatus(root,snapshot.files,force),upstream:{...upstreamInfo(file(nextNative)),sources:checkpoints.list()},fitq:fitqInfo(root,snapshot.runtime),rtx:rtxInfo(root,snapshot.runtime,gpu),refinerVersion:1,refinerFoldersVersion:1,refiner:{...findRefiner(root,config,snapshot).info,trainedSizes,sources:sources(root,outputs?.target?.())},
       native:file(native),checker:file(checker),free,gpu,queue,job,progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
       endFrameVersion:file(nextNative)?1:0,maxReferenceImages:file(nextNative)?maxReferenceImages:compatImageLimit,
+      prefetchVersion:acceptsPrefetch(nextNative)?1:0,
       expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:acceptsExpertRows(native)},
       maxSeconds,previewVersion:1,output:outputs?.view(),guard:plan.autoIssue?'':plan.reason,autoBudget:plan.budgets,limits:plan.limits,
       autoIssue:plan.autoIssue,previewBudget:animated.budgets,previewIssue:animated.autoIssue,
@@ -575,7 +622,11 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       const live=!cpu&&isNative;
       const worker=exe!==native&&args.includes(join('tools','refine','worker.py'));
       if(live&&j.expertChunk)requireExpertRows(exe);
-      const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine,j.expertChunk):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
+      if(live&&exe===nextNative){
+        requirePrefetch(exe,j.prefetchSlots);
+        for(const key of ['prefetchPlan','prefetchReport','effectivePrefetchSlots','prefetchPinned','prefetchPinMiB'])delete j[key];
+      }
+      const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine,j.expertChunk,j.prefetchSlots):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
         ...(isNative?{TELA_STUDIO_PROGRESS:'1'}:{})};
       if(exe===nextNative)childEnv.TELA_STUDIO_VIDEO_ONLY='1';
       delete childEnv.TELA_STUDIO_TIMED_BEATS;
@@ -604,11 +655,26 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       if(worker&&args.includes('--lora'))pathsToHide.push(args[args.indexOf('--lora')+1]);
       else if(args.includes('--lora'))pathsToHide.push(args[args.indexOf('--lora')+1].split(/:[^:]+:branch$/)[0]);
       const privatePaths=pathsToHide.flatMap(p=>[p,p.replaceAll('\\','/'),JSON.stringify(p).slice(1,-1)]);
+      const b=j.benchmark;
+      const autoCues=live&&exe===nextNative&&b?.window==='auto'&&b.mode==='t2v'&&b.sampler==='euler'&&b.windowJoin==='joint';
+      if(autoCues)delete j.cueReports;
       let allocation=null,upstreamBlocked=false;
       const receive=(line,stderr)=>{
         for(const local of privatePaths)line=line.replaceAll(local,'[本机参考素材]');
+        if(/\bcue-owners\b/.test(line)){
+          const message=autoCues&&stderr&&cueSummary(line);
+          if(message){
+            const reports=j.cueReports??=[];
+            if(reports.length<1024&&!reports.includes(message)){reports.push(message);append(j,message)}
+          }
+          return;
+        }
         if(stderr&&disk?.ready&&line.startsWith('[magi2.dual]')){
           const message=dualLine(line,j);
+          if(message!==null){log('magi2',line);if(message)append(j,message);return}
+        }
+        if(live&&stderr&&exe===nextNative){
+          const message=prefetchSummary(line,j);
           if(message!==null){log('magi2',line);if(message)append(j,message);return}
         }
         // Cache telemetry is neither an error nor a recovery signal. Consume
@@ -954,13 +1020,14 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(p.lora&&!loraVersion)fail('当前引擎暂未启用加速 LoRA，请使用配套的新版工作台。');
     if(p.engine&&!file(nextNative))fail('生成组件不完整，请检查 bin 目录。');
     if(p.expertChunk)requireExpertRows(p.engine?nextNative:native);
+    requirePrefetch(p.engine?nextNative:native,p.prefetchSlots);
     if(!file(checker)||(!check&&!file(native)))fail('引擎还未编译完成，请查看构建状态。');
     const j={id:crypto.randomUUID(),state:'running',stage:'检查资源',check,start:Date.now(),lines:[],model:p.model,dualDisk,engine:p.engine||'compat',
-      previewStep:check?0:p.previewStep,expertChunk:p.expertChunk};
+      previewStep:check?0:p.previewStep,expertChunk:p.expertChunk,prefetchSlots:p.prefetchSlots};
     if(!check)j.benchmark={sampler:p.sampler||'euler',window:p.windowMode||'off',stepCache:p.stepCache||'off',resumed:!!p.resumeId,
       ...(p.windowMode==='manual'?{windowFrames:p.windowFrames,windowOverlap:p.windowOverlap}:{}),
       ...(p.windowJoin?{windowJoin:p.windowJoin}:{}),
-      width:p.width,height:p.height,seconds:p.seconds,expertChunk:p.expertChunk,
+      width:p.width,height:p.height,seconds:p.seconds,expertChunk:p.expertChunk,prefetchSlots:p.prefetchSlots,
       fps:p.fps,steps:p.steps,seed:p.seed,audio:!!p.audio,spark:p.spark?(p.sparkMode||'classic'):'off',
       topk:p.spark?p.topk:0,mode:p.mode,rtx:!!p.rtx,refine:!!p.refine,preview:p.previewStep||0};
     job=j;

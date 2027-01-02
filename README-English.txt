@@ -1,10 +1,10 @@
 AIwood · Tela MAGI-2 Studio  |  Windows x64
 
-The main engine uses Tela v0.6.4 with a smaller sampling workspace. For Euler text-to-video, choose a window continuity mode. See README.en.md for timed prompts.
+R5 adds automatic prompt splitting for long videos. Choose Text to video, Euler, Auto windows and Joint sampling at every step. Enter the full script and generate. Check window times and cue numbers in the Activity log. Disk read-ahead defaults to Auto and also offers a limit of 2, 4, 6 or 8 buffers.
 
 Extract all files and run Start-Studio.cmd. See README.en.md for setup and licenses. Supply your own model weights and runtime dependencies.
 
-2027.01.02 R4  ·  Windows standard edition
+2027.01.02 R5  ·  Windows standard edition
 
 Open Sampling and memory and choose Expert chunk. Auto keeps the original policy. For a manual limit, choose 1024, 2048, 4096 or 8192 rows per expert batch. Try 2048 first. Larger batches can improve speed but require more workspace. Check the log for the requested and actual sizes. Memory pressure or a short input can reduce the batch size. This setting is unavailable for FITQ.
 
@@ -24,7 +24,7 @@ Getting started
 3. Open Model library to locate your primary model, text encoder, tokenizer and Turbo VAE. Audio also needs the EAR VAE and audio statistics. Choose Save locally.
 4. Choose a primary model in Create video. For a first test, try W4A8 or INT8 at 352p, 1 second and 12.5 fps. Leave Spark mode and both memory budgets on Auto. Enter a short prompt, run Preflight and then Generate video. Preflight checks the settings and files. A real generation is required to test GPU memory use.
 
-Split a prompt
+Split a prompt manually
 Choose Split prompt beside the prompt field. Each nonempty line becomes one segment. On a single line without separators, the editor tries sentence boundaries and semicolons. Segments are joined with spaced double bars (` || `). Undo split restores the original before you edit again or reload. This does not change generation settings. When Auto windows or Manual windows actually uses multiple windows, the engine assigns one segment per window, repeating the last if needed and ignoring surplus segments. Splits do not specify exact durations.
 
 Resume your last edit

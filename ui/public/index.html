@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=moe0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
+<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=prefetch0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
 <link rel="stylesheet" href="/language.css?v=lang0101">
 </head><body>
 <header><div class="bar">
@@ -232,6 +232,12 @@
      </div>
      <p id="expertChunkBasis" hidden>按标准 MAGI-2 专家工作区预算估算。显存峰值还受权重缓存、量化方式和任务规模影响。一次 480p 测试中，分块从 1024 行增至 2048 行时，显存峰值从 11.30 GB 升至 11.49 GB。两次提示词不同，仅供参考。</p>
     </div>
+    <div id="prefetchField" hidden>
+     <label>磁盘预读缓冲区<select id="prefetchSlots" autocomplete="off" aria-describedby="prefetchHint" disabled>
+      <option value="auto" selected>自动</option><option value="2">2 个</option><option value="4">4 个</option><option value="6">6 个</option><option value="8">8 个</option>
+     </select></label>
+     <p id="prefetchHint">自动按可用内存分配。手动选择数量上限，缓冲区越多，锁页系统内存占用越大。内存不足时会自动下调。</p>
+    </div>
     <label id="sparkModeField">Spark 模式<select id="sparkMode" autocomplete="off" aria-describedby="sparkHint" disabled><option value="auto" selected>自动</option><option value="grouped">相似度重排</option><option value="classic">原版顺序</option></select></label>
     <label id="sparkTopkField">Spark 保留比例<select id="topk" aria-describedby="sparkHint"><option value="0.25" selected>25%</option><option id="spark30" value="0.3" disabled>30%</option><option value="0.4">40%</option><option value="0.5">50%</option><option value="1">100%</option></select></label>
    </div>
@@ -307,7 +313,7 @@
     </div>
     <p id="outputMessage" role="status" hidden></p>
    </section>
-   <details id="details"><summary>运行日志</summary><p id="budgetLine" hidden></p><p id="weightCache" hidden></p><p id="expertChunkReport" hidden></p><p id="sparkTiming" hidden></p><pre id="log">空闲</pre></details>
+   <details id="details"><summary>运行日志</summary><p id="budgetLine" hidden></p><p id="weightCache" hidden></p><p id="expertChunkReport" hidden></p><p id="prefetchReport" hidden></p><p id="sparkTiming" hidden></p><pre id="log">空闲</pre></details>
    </div>
    <section class="card" id="refineOptions" aria-label="第二步 Refiner 精修" hidden>
     <div class="row"><h2>第二步 · Refiner 精修</h2><button id="refinerFolder" type="button" disabled>选择精修目录</button></div>
@@ -423,6 +429,6 @@
 </dialog>
 <div id="dropOverlay" hidden><span id="dropLabel"></span></div>
 <script src="/language.js?v=lang0101"></script>
-<script src="/en-service.js?v=moe0102a"></script><script src="/en-magi.js?v=studio064-r1"></script><script src="/en-page.js?v=moe0102a"></script>
-<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=studio064-r1"></script></body></html>
+<script src="/en-service.js?v=prefetch0102a"></script><script src="/en-magi.js?v=timeline0102a"></script><script src="/en-page.js?v=moe0102a"></script>
+<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=timeline0102a"></script></body></html>
 

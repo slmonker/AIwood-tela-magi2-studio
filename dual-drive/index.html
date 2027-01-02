@@ -4,7 +4,41 @@
 <meta name="description" content="Set up dual-drive model loading in TELA Studio. A 30-second MAGI-2 walkthrough with English narration and captions.">
 <style>
 :root{color-scheme:dark;font:17px/1.5 "Segoe UI",system-ui,sans-serif;background:#0f1014;color:#faf9f6}body{margin:auto;width:min(1160px,92%);padding:clamp(18px,4vh,48px) 0 36px}header,footer{display:flex;gap:12px 24px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}header{margin-bottom:18px}h1{font-size:clamp(24px,3.5vw,37px);letter-spacing:-.03em;line-height:1.2;margin:6px 0}strong{color:#ff9467;letter-spacing:.07em;font-size:14px}a{color:#ffae87;text-underline-offset:4px}a:hover{color:white}video{display:block;background:#08090c;border-radius:12px;outline:1px solid #35363b;width:100%;aspect-ratio:16/9;max-height:75vh}footer{margin:20px 0;color:#cacbd4;font-size:16px}p{margin:0}small{color:#b1b2bb}nav{display:flex;gap:18px;flex-wrap:wrap}
+
+#player{background:#090a0e;border-radius:12px;overflow:hidden;outline:1px solid #35363b}video{max-height:68vh;outline:0;border-radius:0;display:block;cursor:pointer}#bar{padding:8px 14px;display:flex;gap:12px;align-items:center;background:#18191f;border-top:1px solid #33343d;font-size:14px}#bar[hidden]{display:none}
+#bar button{height:34px;min-width:36px;background:none;color:#eee;font:inherit;border:0;cursor:pointer;padding:5px;border-radius:6px}#bar button:hover{background:#323339}#bar svg{width:22px;height:22px;display:block;fill:currentColor}#play{color:#ff966c!important}#seek{accent-color:#ff9066;flex:1;min-width:40px;cursor:pointer}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}#player:fullscreen{display:flex;flex-direction:column;justify-content:center;background:black}#player:fullscreen video{max-height:calc(100vh - 54px);min-height:0;flex:1;object-fit:contain}
+@media(max-width:520px){#bar{gap:4px;padding:6px}#clock{font-size:12px}#bar button{min-width:31px}}
 </style></head><body><header><div><strong>AIWOOD · TELA STUDIO / MAGI-2</strong><h1>Dual-drive reading</h1></div><small>30 seconds · English audio and captions</small></header>
-<main><video controls playsinline preload="metadata" poster="cover.jpg" aria-label="How to set up dual-drive reading"><source src="MAGI-2-Dual-Drive-Reading-EN.mp4" type="video/mp4">Use the download link below to watch the video.</video></main>
+<main id="player"><video controls playsinline preload="metadata" poster="cover.jpg" aria-label="How to set up dual-drive reading"><source src="MAGI-2-Dual-Drive-Reading-EN.mp4" type="video/mp4">Use the download link below to watch the video.</video>
+<div id="bar" hidden>
+<button id="play" type="button" aria-label="Play"></button>
+<span id="clock">0:00 / 0:30</span>
+<input type="range" id="seek" min="0" max="30" step="0.05" value="0" aria-label="Seek">
+<button id="sound" type="button" aria-label="Mute"></button>
+<button id="expand" type="button" aria-label="Full screen"></button>
+</div></main>
+<script>
+(() => {
+ const find=id=>document.getElementById(id), frame=find('player'), v=document.querySelector('video'), bar=find('bar'), play=find('play'), sound=find('sound'), expand=find('expand'), seek=find('seek');
+ const stamp=t=>'0:'+String(Math.floor(t)).padStart(2,'0');
+ const icon=(btn,label,path)=>{btn.title=label;btn.setAttribute('aria-label',label);btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'};
+ const sync=()=>{
+  if(v.paused)icon(play,'Play','M6 3L21 12 6 21Z');else icon(play,'Pause','M5 4H10V20H5ZM14 4H19V20H14Z');
+  icon(sound,v.muted?'Unmute':'Mute','M2 9H6L12 4V20L6 15H2Z '+(v.muted?'M15 9L16 8L19 11L22 8L23 9L20 12L23 15L22 16L19 13L16 16L15 15L18 12Z':'M14 8Q19 12 14 16V14Q16 12 14 10ZM17 4Q27 12 17 20L16 18Q24 12 16 6Z'));
+  icon(expand,document.fullscreenElement?'Exit full screen':'Full screen','M3 3H10V5H5V10H3ZM14 3H21V10H19V5H14ZM3 14H5V19H10V21H3ZM19 14H21V21H14V19H19Z');
+ };
+ const tick=()=>{seek.value=v.currentTime;find('clock').textContent=stamp(v.currentTime)+' / 0:30'};
+ const flip=()=>{if(v.paused)v.play().catch(()=>{v.controls=true;bar.hidden=true});else v.pause()};
+ for(const event of ['play','pause','volumechange','ended'])v.addEventListener(event,sync);
+ v.addEventListener('timeupdate',tick);
+ document.addEventListener('fullscreenchange',sync);
+ v.onclick=play.onclick=flip;
+ seek.oninput=()=>{v.currentTime=Number(seek.value);tick()};
+ sound.onclick=()=>{v.muted=!v.muted};
+ if(!frame.requestFullscreen)expand.hidden=true;
+ expand.onclick=()=>document.fullscreenElement?document.exitFullscreen():frame.requestFullscreen();
+ sync();tick();v.controls=false;bar.hidden=false;
+})();
+</script>
 <footer><p>Use two physical drives with different disk numbers.</p><nav><a href="MAGI-2-Dual-Drive-Reading-EN.mp4" download>Download MP4</a><a href="https://github.com/slmonker/AIwood-tela-magi2-studio">GitHub project</a></nav></footer>
 </body></html>

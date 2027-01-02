@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>参考图与参考音频 · Image and audio references · TELA MAGI-2 Studio R7</title>
+<meta name="description" content="30 秒了解参考图缩放、视觉 Token 估算和多段音频。See how to resize images, check visual tokens and assign voices in TELA MAGI-2 Studio R7.">
+<script>
+const lang = new URLSearchParams(location.search).get('lang');
+const en = lang === 'en' || (lang !== 'zh' && !/^zh/i.test(navigator.language));
+document.documentElement.lang = en ? 'en' : 'zh-Hans';
+</script>
+<style>
+:root{color-scheme:dark;--accent:#ff956a;--line:#35363c;--muted:#b6b7bf;background:#101115;color:#f7f6f5;font:16px/1.5 "Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}
+body{max-width:1320px;margin:auto;padding:0 clamp(16px,4vw,46px) 24px}
+html[lang=en] [lang=zh-Hans]:not(.lang),html[lang=zh-Hans] [lang=en]:not(.lang),[hidden]{display:none!important}
+h1,h2,p{margin:0}
+a{color:inherit;text-underline-offset:4px;text-decoration:none}
+a:hover{color:var(--accent)}
+button{font:inherit;cursor:pointer;color:inherit;background:none;border:0;padding:0}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+header,.brand,nav,.heading,.bar,footer,.actions,.step,.row{display:flex;align-items:center}
+header,footer,.heading,.row{justify-content:space-between}
+header{min-height:78px;border-bottom:1px solid var(--line);gap:10px}
+.brand{white-space:nowrap;gap:9px;font-size:16px;letter-spacing:.05em}
+.brand svg{width:29px;height:29px}
+.brand b{font-weight:800}
+.brand .model{padding-left:14px;border-left:1px solid #48494f;font-size:14px;color:#d2d3d8}
+nav{gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:#0b0c10}
+.lang{display:block;line-height:34px;min-width:64px;text-align:center;padding:0 13px;color:var(--muted);font-size:14px;font-weight:600;border-radius:7px}
+.lang[aria-current]{background:#303137;color:#fff}
+.heading{align-items:flex-end;margin:clamp(18px,4vh,38px) 0 21px;gap:8px;flex-wrap:wrap}
+h1{font-size:clamp(26px,3.5vw,39px);letter-spacing:-.025em;line-height:1.2}
+.small{font-size:13px;letter-spacing:.12em;font-weight:650;color:var(--accent);margin-bottom:7px}
+.details,footer{font-size:15px;color:var(--muted)}
+.details{padding-bottom:2px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,27%);gap:clamp(20px,2.5vw,36px);align-items:start}
+#player{background:#0c0d10;outline:1px solid var(--line);border-radius:12px;overflow:hidden}
+video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;cursor:pointer}
+.bar{padding:5px 9px;gap:9px;background:#1a1b20;border-top:1px solid #32333a}
+.bar button{width:41px;height:41px;flex:none;display:grid;place-items:center;border-radius:7px}
+.bar button:hover{background:#2e2f36}
+.bar svg{fill:currentColor;width:23px;height:23px}
+#play{color:var(--accent)}
+#seek{accent-color:var(--accent);flex:1;min-width:32px;margin:0 4px;cursor:pointer;height:32px}
+#time,.stamp{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
+html.theater{overflow:hidden}
+#player.theater{position:fixed;inset:0;z-index:2;border-radius:0}
+#player:is(:fullscreen,.theater){display:flex;flex-direction:column;justify-content:center;background:#000}
+#player:is(:fullscreen,.theater) video{flex:1;min-height:0;height:0}
+#player:is(:fullscreen,.theater) .bar{flex:none}
+#problem{display:block;padding:12px;color:#ffc3a8}
+aside{padding-top:2px}
+.row{border-bottom:1px solid var(--line);padding:0 0 13px}
+h2{font-size:18px;font-weight:600}
+.row a{display:flex;gap:6px;align-items:center;color:#ffac88;font-size:14px;padding:5px 0}
+.row a:hover,footer a:hover{text-decoration:underline}
+.row svg{height:17px;width:17px}
+#chapters{display:grid;gap:4px;margin-top:12px}
+.step{gap:13px;text-align:left;width:100%;padding:clamp(10px,1.1vw,15px) 12px;border-radius:8px;line-height:1.4}
+.stamp{font-size:14px;color:#acaeb8}
+.step strong{display:block;font-weight:600;font-size:16px}
+.step small{display:block;color:var(--muted);font-size:13.5px;margin-top:4px}
+.step:hover{background:#202127}
+.step[aria-current]{background:#30221e}
+.step[aria-current] strong,.step[aria-current] .stamp{color:var(--accent)}
+footer{border-top:1px solid var(--line);padding-top:18px;margin-top:26px;flex-wrap:wrap;gap:15px}
+footer a,.actions{display:flex;align-items:center;gap:6px}
+.actions{gap:23px;flex-wrap:wrap}
+footer svg{height:16px;width:16px}
+footer a{color:#ebebef}
+@media(max-width:980px){
+ .layout{grid-template-columns:minmax(0,1fr)}
+ #chapters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .heading{margin-top:21px}
+ header{min-height:68px}
+ .step{padding:11px 10px}
+}
+@media(max-width:610px){
+ #chapters{grid-template-columns:minmax(0,1fr);gap:2px}
+ .brand .model{display:none}
+ .brand{gap:7px;font-size:14px}
+ .brand svg{width:25px;height:25px}
+ .lang{min-width:48px;padding:0 9px}
+ .heading{display:block;margin-bottom:15px}
+ .details{font-size:14px;margin-top:7px}
+ .small{font-size:12px}
+ .bar{gap:3px;padding:2px 4px}
+ .bar button{width:36px;height:41px}
+ .bar svg{width:21px}
+ #time{font-size:12px}
+ .step{padding:10px}
+ .step small{margin-top:2px}
+ .row{padding-bottom:8px}
+ footer{font-size:14px;margin-top:18px}
+}
+@media(max-width:360px){.brand span{display:none}.lang{font-size:13px}}
+@media(max-height:530px) and (orientation:landscape){
+ #player:not(:fullscreen,.theater) video{max-height:calc(100dvh - 62px)}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#ff8958"/><path d="M7 9H25M7 16H16M7 23H25" stroke="#16171b" stroke-width="2.6" stroke-linecap="round"/><circle cx="22" cy="16" r="2.5" fill="#16171b"/></svg><b>TELA</b><span>STUDIO</span><span class="model">MAGI-2</span></div>
+ <nav aria-label="语言 / Language"><a class="lang" href="?lang=zh" hreflang="zh-Hans" lang="zh-Hans">中文</a><a class="lang" href="?lang=en" hreflang="en" lang="en">English</a></nav>
+</header>
+<main>
+ <div class="heading"><div><p class="small">AIWOOD · MAGI-2 STUDIO R7</p>
+  <h1><span lang="zh-Hans">参考图与参考音频</span><span lang="en">Image and audio references</span></h1></div>
+  <p class="details"><span lang="zh-Hans">30 秒 · 中文解说和内嵌字幕</span><span lang="en">30 sec · English audio and captions</span></p>
+ </div>
+ <noscript><p><a href="TELA-MAGI2-References-ZH.mp4">▶ 中文 MP4</a>　<a href="TELA-MAGI2-References-EN.mp4">▶ English MP4</a></p></noscript>
+ <div class="layout">
+  <div id="player">
+   <video id="movie" controls playsinline preload="metadata"></video>
+   <div class="bar" hidden>
+    <button id="play" type="button"></button><span id="time">0:00 / 0:30</span>
+    <input id="seek" type="range" min="0" max="30" step=".05" value="0">
+    <button id="sound" type="button"></button><button id="expand" type="button"></button>
+   </div>
+   <span id="problem" role="status" hidden></span>
+  </div>
+  <aside>
+   <div class="row"><h2><span lang="zh-Hans">视频章节</span><span lang="en">Chapters</span></h2>
+    <a id="download" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span lang="zh-Hans">下载 MP4</span><span lang="en">Download MP4</span></a>
+   </div>
+   <div id="chapters"></div>
+  </aside>
+ </div>
+</main>
+<footer>
+ <p><span lang="zh-Hans">自动缩放只处理副本，原图保持不变。</span><span lang="en">Auto-resize works on copies and keeps your originals intact.</span></p>
+ <div class="actions">
+  <a href="../dual-drive/" hreflang="en"><span lang="zh-Hans">双盘读取教程（英文）</span><span lang="en">Dual-drive tutorial</span></a>
+  <a href="https://github.com/slmonker/AIwood-tela-magi2-studio">GitHub <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+ </div>
+</footer>
+<script>
+(() => {
+ const pick=(zh,english)=>en?english:zh;
+ const title=pick('参考图与参考音频','Image and audio references');
+ document.title=title+' · TELA MAGI-2 Studio R7';
+ document.querySelector('.lang[hreflang="'+document.documentElement.lang+'"]').setAttribute('aria-current','page');
+ const find=id=>document.getElementById(id);
+ const frame=find('player'), v=find('movie'), bar=frame.querySelector('.bar'), play=find('play'), sound=find('sound'), expand=find('expand'), seek=find('seek'), problem=find('problem');
+ const file='TELA-MAGI2-References-'+pick('ZH','EN')+'.mp4';
+ find('download').href=file;
+ v.setAttribute('aria-label',title);
+ v.poster='cover-'+pick('zh','en')+'.jpg';
+ v.addEventListener('error',()=>{
+   problem.textContent=pick('无法播放视频，请下载 MP4 后观看。','Unable to play this video. Download the MP4 to watch it locally.');
+   problem.hidden=false;
+ });
+ v.src=file;
+ const chapters=[
+  [0,'查看视觉 Token 预测','两张 4K 图就可能超限','Check visual tokens','Two 4K images can exceed the limit'],
+  [4.4,'选择自动缩放档位','2048、1080p、1024 分别限 4、8、16 张','Choose a resize preset','2048, 1080p or 1024 for up to 4, 8 or 16 images'],
+  [9.44,'复查视觉用量','示例中从 16,403 降至 4,163','Check the new estimate','From 16,403 to 4,163 in this example'],
+  [14.4,'添加参考音频','最多 10 段，每段不超过 50 MiB','Add audio clips','Up to 10 clips, 50 MiB each'],
+  [18.44,'核对音频时长','每段 2–30 秒，合计不超过 60 秒','Check clip lengths','2–30 seconds each, 60 seconds total'],
+  [24.1,'为角色指定声音','点击音频编号，插入提示词','Assign voices','Click an audio tag to add it to the prompt']
+ ];
+ const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+ function start(){
+   v.play().catch(error=>{
+     if(error.name!=='AbortError'){v.controls=true;bar.hidden=true}
+   });
+ }
+ const steps=chapters.map(([at,zh,hint,english,note])=>{
+   const btn=document.createElement('button');
+   btn.type='button';btn.className='step';
+   btn.innerHTML='<span class="stamp"></span><span><strong></strong><small></small></span>';
+   btn.firstChild.textContent=stamp(at);
+   btn.querySelector('strong').textContent=pick(zh,english);
+   btn.querySelector('small').textContent=pick(hint,note);
+   btn.onclick=()=>{
+     v.currentTime=at;start();
+     if(frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'nearest'});
+   };
+   find('chapters').append(btn);
+   return btn;
+ });
+ const icon=(btn,label,path)=>{
+   btn.title=label;
+   btn.setAttribute('aria-label',label);
+   btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
+ };
+ function sync(){
+   if(v.paused)icon(play,pick('播放','Play'),'M6 3L21 12 6 21Z');
+   else icon(play,pick('暂停','Pause'),'M5 4H10V20H5ZM14 4H19V20H14Z');
+   icon(sound,v.muted?pick('取消静音','Unmute'):pick('静音','Mute'),'M2 9H6L12 4V20L6 15H2Z '+(v.muted?'M15 9L16 8L19 11L22 8L23 9L20 12L23 15L22 16L19 13L16 16L15 15L18 12Z':'M14 8Q19 12 14 16V14Q16 12 14 10ZM17 4Q27 12 17 20L16 18Q24 12 16 6Z'));
+   if(document.fullscreenElement||frame.classList.contains('theater'))icon(expand,pick('退出全屏','Exit full screen'),'M3 8H8V3H10V10H3ZM14 3H16V8H21V10H14ZM3 14H10V21H8V16H3ZM14 14H21V16H16V21H14Z');
+   else icon(expand,pick('全屏','Full screen'),'M3 3H10V5H5V10H3ZM14 3H21V10H19V5H14ZM3 14H5V19H10V21H3ZM19 14H21V21H14V19H19Z');
+ }
+ let current=-1;
+ function tick(){
+   const time=v.currentTime;
+   seek.value=time;seek.setAttribute('aria-valuetext',stamp(time));
+   find('time').textContent=stamp(time)+' / 0:30';
+   let next=0;
+   while(next<steps.length-1&&time>=chapters[next+1][0]-.01)next++;
+   if(next!==current){
+     if(current>=0)steps[current].removeAttribute('aria-current');
+     current=next;steps[current].setAttribute('aria-current','step');
+   }
+ }
+ const toggle=()=>v.paused?start():v.pause();
+ v.onclick=()=>{if(!v.controls)toggle()};
+ play.onclick=toggle;
+ seek.setAttribute('aria-label',pick('播放进度','Seek'));
+ seek.oninput=()=>{v.currentTime=Number(seek.value);tick()};
+ sound.onclick=()=>{v.muted=!v.muted};
+ function theater(active){
+   frame.classList.toggle('theater',active);
+   document.documentElement.classList.toggle('theater',active);
+   for(const el of document.querySelectorAll('header,.heading,aside,footer'))el.inert=active;
+   sync();
+ }
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&frame.classList.contains('theater'))theater(false);
+ });
+ expand.onclick=async()=>{
+   if(frame.classList.contains('theater'))return theater(false);
+   try{
+     if(document.fullscreenElement)await document.exitFullscreen();
+     else if(frame.requestFullscreen&&document.fullscreenEnabled)await frame.requestFullscreen();
+     else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();
+     else theater(true);
+   }catch{theater(true)}
+ };
+ for(const event of ['play','pause','volumechange','ended'])v.addEventListener(event,sync);
+ for(const event of ['timeupdate','seeked','ended'])v.addEventListener(event,tick);
+ document.addEventListener('fullscreenchange',sync);
+ sync();tick();v.controls=false;bar.hidden=false;
+})();
+</script>
+</body>
+</html>
+

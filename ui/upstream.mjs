@@ -1,4 +1,4 @@
-// sfumato-ai/tela v0.6.4 with Studio patches. The compatible renderer uses its own flags.
+// sfumato-ai/tela v0.6.5 with Studio patches. The compatible renderer uses its own flags.
 const modelRoles=Object.freeze(['w4','i8','i4c','w3','exl2','exl3','exl4','exlm','fp8','nvfp4','bf16','gguf']);
 const samplers=Object.freeze(['euler','res_2s','dpmpp_2m','unipc','unipc2_logsnr']);
 const stepCaches=Object.freeze(['off','reuse','tea','taylor','reuse+tea','reuse+taylor']);
@@ -18,7 +18,7 @@ const one=(v,set,message)=>set.includes(v)?v:fail(message);
 const whole=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):v;
 
 export function upstreamInfo(ready,maxSeconds=120){
-  return {version:1,commit:'662091f',release:'v0.6.4',ready:!!ready,reason:ready?'':'高级采样组件不可用，请检查 bin 目录。',
+  return {version:1,commit:'3c00e2c',release:'v0.6.5',ready:!!ready,reason:ready?'':'高级采样组件不可用，请检查 bin 目录。',
     maxSeconds,maxSingleSeconds:singleLimit,modelRoles,modes,samplers,sparkTopk,stepCache:stepCaches,resume:true};
 }
 
@@ -159,6 +159,7 @@ export function upstreamArgs(p,files,budgets=p){
     // A bare --audio <path> forces playback of that file. A reference must
     // be a --ref, with --audio generate above, to synthesize a new track.
     if(p.audioRef)a.push('--ref',required(p.audioRef,'参考音频'));
+    for(const file of p.extraAudioRefs||[])a.push('--ref',required(file,'参考音频'));
   }
   if(p.resumeEnabled)a.push('--resume-dir',required(files.resumeDir,'断点保存目录'));
   if(p.resumeId)a.push('--resume',required(files.resume,'断点文件'));

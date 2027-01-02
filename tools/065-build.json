@@ -1,16 +1,16 @@
 {
-  "version": "0.6.4",
-  "commit": "662091f9ee667718bb85e351c77022641d33adb6",
-  "source": "https://github.com/sfumato-ai/tela/releases/tag/v0.6.4",
-  "exe": "c6193ad00643a913be5807c039835b625de400e780fd9481cb694cd96db2aa05",
-  "patch": "dcf6fe802906c73cc1916b52ac828d565d86cb6e8afb0ae5b5d48b681dba78c1",
+  "version": "0.6.5",
+  "commit": "3c00e2cce39538567afbe25a6960b28966e406df",
+  "source": "https://github.com/sfumato-ai/tela/releases/tag/v0.6.5",
+  "exe": "b8124b2d187fc0fd7cc4a8709fc1f7768e543d6049cd884a745b1c4c9ef71fa5",
+  "patch": "6d8ba3b76f4357b316f5be66fd4eb63596c098dc21464fc60290cfab0c123a22",
   "sources": {
-    "native/CMakeLists.txt": "453705749ccfd55931a23229a4efd0f74effee16e96adc0d282c16f9321dca4a",
-    "native/apps/tela/cli.h": "b059741255e76216547f409e9060c9f6f015d9c4f04460f28de8313ed247d5ac",
-    "native/apps/tela/main.cpp": "0cde70c5e2e20dd699e3ac54d1ab56bcaf4b0e36ef95ffa95cc926f53067bb33",
-    "native/apps/tela/render.cpp": "cb99e8303dcadc43984ef862d3ae3aaaa906377623f64444483ba07260e55004",
+    "native/CMakeLists.txt": "147f0e40501130eeef21871cdcb76c5ad4450b1de2d4f6b0ec2273740ec072a5",
+    "native/apps/tela/cli.h": "33eac0f75e17e7d011cc613a9239cb04d95f1418f9958d10a114c682595dfea3",
+    "native/apps/tela/main.cpp": "7a494ee591ed9dd8399edc101bae0d3fac13f2f3fd54d341a49a26f5519568ea",
+    "native/apps/tela/render.cpp": "c940e1d03e7fa08f03d967c0352335c9abaedf9d3ef065ae6cba06a0f0c315e2",
     "native/apps/tela/studio_encode.h": "4945cfb5e3eb224f677bfc938d01fd54f4685a6a2b10aee00e1914a6994c5d88",
-    "native/src/core/capacity.cpp": "fb831a1f1b256aa804b50e32f37d473c018c096221fa9aa64bdb92fe5f40a16f",
+    "native/src/core/capacity.cpp": "5f74a46777fc684fbaf8ce2fff984a5bdbcd737918f253a6a6be34bfb78a8318",
     "native/src/core/host_format.cpp": "3044afebfc9f7c24bc4cb9c8d4f885bbf3449a4a6fd66fc8e70d7c8cd877c78e",
     "native/src/core/host_format.h": "d861f397b917a1aa84791c8b154ae31b804a15b83a95eb31abf43a9177098605",
     "native/src/core/os/dual_io.inc": "f5617b5767ee0224a0d615b29701adbed974478f6ef18c43f9b221d580c329f3",
@@ -25,10 +25,10 @@
     "native/src/models/common/hessian.cu": "a20521b31bc65c015684255745d42c4c5cb8736d2b632614c06309059fe77d68",
     "native/src/models/common/horizon_basis.cu": "8c7c6beaec597bebf58ac594c293cdf3f1e61e883b2e454ddc1b3a0dd5a34591",
     "native/src/models/magi2/config.cpp": "3e45fbffaa3d0e1bc09b85b93bfc1a5f7bf63f77acd3f6c699665bb69394ffcf",
-    "native/src/models/magi2/dit.cpp": "75a00a5cae7e828ff1b773a6c587c36c1deec0a831747a4870b5726ceca875e9",
-    "native/src/models/magi2/dit.h": "6ac0f9c61a3851a1bf03e014b8ea2e24df2121faff945eca06a996f6cd0d1c87",
-    "native/src/models/magi2/dit_weights.cpp": "d8b426eb438c7813d8013eb77516fb0f24e80917a2ce794881a0f20b887d9ffc",
-    "native/src/models/magi2/pipeline.cpp": "886c8a951ace6aa23a3c124ce8e361709bc33b60bcf6a97a219a802c70e2b1c6",
+    "native/src/models/magi2/dit.cpp": "346ef50880aedf85bc93ac671f7f56485381561f980575a96175ac6c162b7e4b",
+    "native/src/models/magi2/dit.h": "605233c72516bbf75fb434a3511e61964652ccdc704288d12f0e5264459f28e7",
+    "native/src/models/magi2/dit_weights.cpp": "914d4522ba686fc096310e1b6ad806c9e100d500e7fa7be925e38fa52b1a46b3",
+    "native/src/models/magi2/pipeline.cpp": "60e8ec5fa2c6022450fc2f1dab732eea74c66e7b94fb4c7987c285bbd0568f86",
     "native/src/models/magi2/preview_color.h": "cf9855c03221f38948df355581264d632ab52d3ccf15c13c0159e237feea6c33",
     "native/src/models/magi2/studio_bridge.h": "a0481a29b177ec7e803564fe64be4c07820dc171e7687213732072c27759f033",
     "native/src/models/magi2/studio_readahead.h": "ca9bba4b1b1fc22c1724d127d4074f395d50ba0a46d8e8f2888160ac1fc90ec6",
@@ -37,12 +37,23 @@
     "native/src/models/magi2/window_layers.h": "149dbf4a54ceb6c4886c4151ed4dcb73097e05027bcec317ef742abb8e11e3eb",
     "native/src/models/magi2/window_preview.h": "01803a19548dbd1829dde5b6fb32d40ba47ab24858a7b991bdfe5faa945f2d6a",
     "native/src/models/magi2/window_preview_frames.h": "bca851ab20ad104ef06f06f5940c72facab9c79c6b84e5398436cb20f162da29",
-    "native/src/models/magi2/windowed.cpp": "9eff2876a6efe965c9d8ea327da552308d50421f1ff09f46b64905ededb3cb18",
+    "native/src/models/magi2/windowed.cpp": "5288128c4cdc9c2095e8acb717d42e3d8be4af289a424d9a064ea12edbaa3d70",
     "native/src/models/qwen3vl/weights.cpp": "d9fb5e9395c2be03f1451c5f0b7262f061582f096fc5ec369aef0e2c5344b1a2",
     "native/src/plan/cache.cu": "f7403be72a8d4231e57dcf103d7732306c54216ae1783154f006128884f2f3f4",
     "native/src/serve/http.cpp": "fea0a97bf572cd0059ba11cb62fc861edb3f2d4454af0e09fd4205fe9762fb13",
-    "native/src/spec/render_spec.cpp": "475510dde1bbe7ff53ff4ca8bc9968c1ae9f061cd1eaf14917c7e1bd4e9033ce",
-    "native/src/spec/shots.cpp": "27992e9b8895bfe604b454ecf5d12764bf3328d77339403cf6df3993cb9a05f6"
+    "native/src/spec/render_spec.cpp": "3225fcb9e5b4778fd213dbc8b3a9a0e5bd3319475999d7399b5639e3c769a88f",
+    "native/src/spec/shots.cpp": "27992e9b8895bfe604b454ecf5d12764bf3328d77339403cf6df3993cb9a05f6",
+    "native/tests/l0/magi2_lifecycle_and_lora.cpp": "4e5a50724539e3d3309289b12cadc52979e5faa0b23186b67a2d6b00ebb61734",
+    "native/tests/l0/magi2_window_lifecycle.cpp": "b36d597c4eee06e5a66189654d19111c2890871b7c0e767ea015cc74d6dfe650"
   },
-  "local_variant": "magi2-only-window-continuity-timeline-compact-prefetch-auto-cues"
+  "local_variant": "magi2-only-studio-r7",
+  "cuda": "12.8",
+  "targets": [
+    "86-real",
+    "89-real",
+    "120-real"
+  ],
+  "cached_objects": {
+    "third_party/seppia/kernels/moe/wgemm.cu.obj": "0455734674b0e74cf6ea27fd4874d8cc660292902eaf6a365ad3d086c978b65d"
+  }
 }

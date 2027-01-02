@@ -961,6 +961,8 @@ globalThis.studioLexicon.add({
   "tela.exe 不存在": "Missing tela.exe",
   "无法执行": "Cannot run",
 }, [
+  [/^采样工作区需要 ([\d.]+) GiB 显存，当前可用 ([\d.]+) GiB。请改用自动分窗，或将每窗帧数设为 (\d+) 帧。$/, 'Sampling requires $1 GiB of VRAM. $2 GiB is available. Use automatic windows or set each window to $3 frames.'],
+  [/^采样工作区需要 ([\d.]+) GiB 显存，当前可用 ([\d.]+) GiB。请降低分辨率、缩短视频或释放显存后重试。$/, 'Sampling requires $1 GiB of VRAM. $2 GiB is available. Lower the resolution, shorten the video or free up VRAM and try again.'],
   [/^正在打开 Windows (文件夹|文件)选择窗口… 按 Alt \+ Tab 切换，或按 Esc 取消。$/, (_,kind)=>'Opening the Windows '+(kind==='文件'?'file':'folder')+' picker… Press Alt + Tab to switch windows or Esc to cancel.'],
   [/^参考视频 · ([\d.]+) 秒，仅使用画面$/, 'Reference video · $1 s · Video only'],
   [/^缺少 (.+?)。请选择已有 CUDA 12 目录，或运行包内「(.+?)」。$/, (_,files,script)=>'Missing '+files.replace('CUDA 12 运行库','CUDA 12 runtime').replaceAll('、',', ')+'. Select a CUDA 12 folder or run “'+script+'” from the package.'],

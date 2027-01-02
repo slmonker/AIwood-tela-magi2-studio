@@ -1,5 +1,15 @@
 AIwood · Tela MAGI-2 Studio  |  Windows x64
 
+R7 · VRAM planning and reference media
+
+In Sampling and memory, set VRAM budget to Auto to choose a VRAM reserve. Auto adjusts for each job. Conservative (3 GiB), Balanced (2 GiB), Aggressive (1.5 GiB) and Custom (1280–4096 whole MiB) include previews in the total. This target applies to the primary and compatibility engines in stage one. Manual VRAM budgets, FITQ and standalone refinement keep their own rules. Actual free VRAM may exceed the target. If you run out of memory, return to Auto.
+
+The main engine uses Tela v0.6.5. It checks workspace requirements for the requested video, audio and references before sampling. If a single window exceeds the budget, check the activity log for the available VRAM and a suggested frame count. Select Auto windows or use the suggested number of frames per window. The model preflight checks files and parameters. Available resources are checked at render time.
+
+Reference generation includes image resizing, visual token estimates and limit warnings. The 2048 long-edge, 1080p and 1024 long-edge presets accept up to 4, 8 and 16 images respectively. With audio generation enabled you can add up to 10 audio references and assign speaker tags in the prompt.
+
+To upgrade R6 Standard or VOVR, wait for all tasks to finish, exit Studio and back up the folder. Merge the R6 to R7 update files at the level containing launch.mjs. For a fresh installation, extract the full Standard ZIP. The compatibility engine and the dedicated RTX 20 version are unchanged. Keep that edition in a separate folder.
+
 R5 adds automatic prompt splitting for long videos. Choose Text to video, Euler, Auto windows and Joint sampling at every step. Enter the full script and generate. Check window times and cue numbers in the Activity log. Disk read-ahead defaults to Auto and also offers a limit of 2, 4, 6 or 8 buffers.
 
 Extract all files and run Start-Studio.cmd. See README.en.md for setup and licenses. Supply your own model weights and runtime dependencies.
@@ -13,7 +23,10 @@ Compared with 1024 rows, the standard MAGI-2 expert workspace budget increases b
 First and last frames and multiple references
 
 - In Image to Video, select a first frame on the left and an optional last frame on the right. You can drop two images together and swap them using the center arrows. The model uses these images to guide the start and end, so decoded frames may differ slightly from the inputs.
-- For reference generation, W4A8, INT8 and other compatible models accept up to 50 images plus one video and one optional audio clip. Use @image1 through @image50 in the prompt. Memory usage grows with the number of references. Start with a few images and run a preflight.
+- In References, W4A8, INT8 and other supported models accept up to 50 images and one video. Add an image or video first. Click a tag such as @image1 to insert it into the prompt.
+- Auto-resize images is off by default. Choose 2048 for up to 4 images, 1080p for up to 8, or 1024 for up to 16. The first and last settings cap the long edge in pixels. The 1080p setting fits within 1920 × 1080, or 1080 × 1920 for portraits. Studio shrinks temporary copies and leaves the originals untouched.
+- Check Estimated visual tokens before rendering. Large images and sampled video frames count toward the 16,384 limit. If the estimate is high, choose a smaller size, remove images or shorten the video. Text and audio tags are estimated separately.
+- With audio generation enabled, click Add audio or drop up to 10 clips. Each clip must be 2–30 seconds and at most 50 MiB, with a combined duration of up to 60 seconds. Compatibility mode accepts a single clip of up to 30 seconds. Click each tag to identify the speaker in your prompt. For example, “For Lin’s voice, use @audio1. For Kai’s voice, use @audio2.” The model generates a new soundtrack and may vary the voices.
 - Older QTIP and E8P formats accept only a first frame and up to four reference images. FITQ 1.35 supports text to video only. Check the counter when changing models.
 
 This build includes the fix for an audio decode failure when windowed generation uses shared tensors in the EAR audio model. Keep your existing weights. Test a short clip with audio before a long run. Automatic windowing does not save a sampling checkpoint. Failed jobs need a fresh render.

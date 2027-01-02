@@ -1,4 +1,6 @@
 import './public/budget.js';
+import {prepareImages,probeReference} from './ref-resize.mjs';
+const {refResizeLimits,validateRefResize,videoEstimate,audioIssue}=globalThis.magiReference;
 import {dualStatus,setDual,dualLine} from './dual-disk.mjs';
 import {normalizeUpstream,upstreamArgs,upstreamInfo,compatImageLimit,imageLimit,maxReferenceImages,useExtendedInput} from './upstream.mjs';
 import {fitqInfo,normalizeFitq,fitqRun,fitqProgress} from './fitq.mjs';
@@ -92,6 +94,14 @@ function budget(value){
   if(!Number.isSafeInteger(value)||value<1)fail('请填写正整数 GiB，或选择自动预算。');
   return value;
 }
+// Do not accept a raw reserveMiB from a client. Only the planner may
+// write the native reserve, and the default keeps old clients unchanged.
+function reserveSettings(input){
+  const selected=globalThis.magiReserve.fixedMiB(input);
+  if(selected===null)fail(globalThis.magiReserve.invalid);
+  if(!selected)return {};
+  return input.reserveMode==='custom'?{reserveMode:'custom',customReserveMiB:selected}:{reserveMode:input.reserveMode};
+}
 const auto={vram:'auto',ram:'auto'};
 export function normalizeRefs(refs,prompt='',limit=maxReferenceImages){
   if(!Array.isArray(refs)||refs.length<1||refs.length>limit+1)
@@ -118,6 +128,11 @@ function checkMedia(input,mode,prompt){
     if(typeof input.lastFrame!=='string'||!/^[-\w.]+\.(?:png|jpe?g|webp)$/i.test(input.lastFrame))
       fail('请重新选择尾帧图片。');
   }
+  if(input.extraAudioRefs!==undefined){
+    if(!input.audioRef||input.engine!=='upstream'||!Array.isArray(input.extraAudioRefs)||input.extraAudioRefs.length>9)
+      fail('多段参考音频需要新版引擎，最多 10 段。');
+    for(const file of input.extraAudioRefs)referencePath('audio',file);
+  }
   if(input.audioRefDrop!==undefined)fail('请在工作台内拖入参考音频。');
   if(input.audioRef!==undefined){
     if(mode!=='r2v')fail('参考音频仅支持参考生成。');
@@ -127,7 +142,8 @@ function checkMedia(input,mode,prompt){
   if(mode==='r2v'){
     if(input.frame||input.ref)fail('参考生成不能同时指定首帧。');
     for(const [,n] of prompt.matchAll(/@音频(\d+)/g)){
-      if(n!=='1'||!input.audioRef)fail('请先选择一段参考音频，并使用 @音频1。');
+      if(!input.audioRef||!/^[1-9]\d?$/.test(n)||Number(n)>1+(input.extraAudioRefs?.length||0))
+        fail('请检查提示词中的参考音频编号。');
     }
     return normalizeRefs(input.refs,prompt,imageLimit(input));
   }
@@ -153,6 +169,7 @@ export function normalize(input) {
   if (!prompt || prompt.length>12000 || prompt.includes('\0')) fail('请输入 1 至 12000 个字符的提示词');
   const model=one(input.model,Object.keys(names)), mode=one(input.mode,['t2v','i2v','r2v']);
   const refs=checkMedia(input,mode,prompt);
+  validateRefResize(input.refResize,mode,refs);
   const res=one(input.res,Object.keys(dimensions)), aspect=one(input.aspect,aspects);
   const [width,height]=frameSize(res,aspect);
   const steps=Number(input.steps), seed=Number(input.seed);
@@ -165,8 +182,9 @@ export function normalize(input) {
   const limit=input.engine==='upstream'?120:maxSeconds;
   if(!Number.isInteger(seconds)||seconds<1||seconds>limit)fail('生成时长应为 1 到 '+limit+' 秒的整数。');
   const sound=input.audioRef===undefined?{}:{audioRef:referencePath('audio',input.audioRef)};
-  const params={model,mode,res,aspect,width,height,prompt,steps,seed,...sound,...acceleration(input),...previewSettings(input,steps),seconds,refine:settings(input,width,height),
-    fps:one(Number(input.fps),[12.5,25]),vram:budget(input.vram),ram:budget(input.ram),
+  if(input.extraAudioRefs?.length)sound.extraAudioRefs=input.extraAudioRefs.map(f=>referencePath('audio',f));
+  const params={model,mode,res,aspect,width,height,prompt,steps,seed,...sound,...(input.refResize?{refResize:input.refResize}:{}),...acceleration(input),...previewSettings(input,steps),seconds,refine:settings(input,width,height),
+    fps:one(Number(input.fps),[12.5,25]),vram:budget(input.vram),ram:budget(input.ram),...reserveSettings(input),
     audio:input.audio===true,spark:input.spark===true,expertChunk,...(input.engine==='upstream'?{prefetchSlots}:{}),
     sparkMode:one(input.sparkMode===undefined?'classic':input.sparkMode,['grouped','classic']),
     topk:one(Number(input.topk??0.25),[0.25,0.3,0.4,0.5,1]),frame:String(input.frame||''),...(input.lastFrame?{lastFrame:input.lastFrame,hasLastFrame:true}:{}),refs};
@@ -490,6 +508,16 @@ export function memoryDiagnostic(line,upstream=false){
   if(upstream&&/\b(?:cudaHostAlloc|cudaMallocHost|cudaHostRegister|cuMemHostAlloc|cuMemHostRegister)\b/i.test(text)&&
      /out of memory|allocation failed|memory allocation error|cudaErrorMemoryAllocation|CUDA_ERROR_OUT_OF_MEMORY/i.test(text))
     return {priority:2,message:'系统锁页内存分配失败。请先释放内存或调低内存预算。'};
+  if(upstream){
+    const plan=/\bmagi2: workspace requires (\d{1,6}\.\d{2}) GiB VRAM but only (\d{1,6}\.\d{2}) GiB is usable\b/.exec(text);
+    if(plan){
+      const frames=Number(/; pass --window-frames (\d{1,6})\b/.exec(text)?.[1]);
+      const advice=frames>=33&&frames%4===1
+        ?'请改用自动分窗，或将每窗帧数设为 '+frames+' 帧。'
+        :'请降低分辨率、缩短视频或释放显存后重试。';
+      return {priority:2,message:'采样工作区需要 '+plan[1]+' GiB 显存，当前可用 '+plan[2]+' GiB。'+advice};
+    }
+  }
   const reserved=/magi2: sampling VRAM insufficient, need (\d+) MiB more, free (\d+) MiB after display reserve/i.exec(text);
   if(reserved)return {priority:2,message:'扣除显示和预览余量后可用 '+reserved[2]+' MiB，采样还差 '+reserved[1]+' MiB。请关闭动态预览、缩短视频、降低分辨率或减少参考素材。'};
   const sampling=/magi2: sampling VRAM insufficient, need (\d+) MiB more, free (\d+) MiB/i.exec(text);
@@ -559,6 +587,10 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
   async function manageRefs(input,signal){
     if(busy()||occupied())fail('有任务正在运行，完成后再选择参考素材。');
     requireReferenceEngine();
+    if(input?.action==='probe'){
+      const ref=resolveReference({kind:input.kind,path:referencePath(input.kind,input.path)});
+      return probeReference(paths.snapshot().runtime,ref,{signal});
+    }
     if(input?.action!=='pick')fail('未知的参考素材操作');
     return pickReference(input.kind,input.multiple,signal,input.lang);
   }
@@ -574,13 +606,13 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     const animated=resourcePlan(gpu,free,queue,{...auto,previewStep:1},hostInfo(free));
     const snapshot=paths.snapshot(force&&!busy());
     return {...snapshot.info,dualDisk:dualStatus(root,snapshot.files,force),upstream:{...upstreamInfo(file(nextNative)),sources:checkpoints.list()},fitq:fitqInfo(root,snapshot.runtime),rtx:rtxInfo(root,snapshot.runtime,gpu),refinerVersion:1,refinerFoldersVersion:1,refiner:{...findRefiner(root,config,snapshot).info,trainedSizes,sources:sources(root,outputs?.target?.())},
-      native:file(native),checker:file(checker),free,gpu,queue,job,vovr:vovrInfo(root,gpu),progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
+      native:file(native),checker:file(checker),free,gpu,queue,job,vovr:vovrInfo(root,gpu),progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,refResizeLimits,multiAudioVersion:file(nextNative)?1:0,loraVersion,dropVersion:1,pickerVersion:1,
       endFrameVersion:file(nextNative)?1:0,maxReferenceImages:file(nextNative)?maxReferenceImages:compatImageLimit,
       prefetchVersion:acceptsPrefetch(nextNative)?1:0,
       expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:acceptsExpertRows(native)},
       maxSeconds,previewVersion:1,output:outputs?.view(),guard:plan.autoIssue?'':plan.reason,autoBudget:plan.budgets,limits:plan.limits,
       autoIssue:plan.autoIssue,previewBudget:animated.budgets,previewIssue:animated.autoIssue,
-      budgetVersion:4,refinerBudgetVersion:1,gpuIssue:gpu?.available?gpuIssue(gpu):'未检测到可用显卡',checkGuard:activity(gpu,queue)?.reason||''};
+      budgetVersion:4,reserveVersion:1,refinerBudgetVersion:1,gpuIssue:gpu?.available?gpuIssue(gpu):'未检测到可用显卡',checkGuard:activity(gpu,queue)?.reason||''};
   }
   async function guard(p,check=false,worker=false) {
     const before=os.freemem()/gb;
@@ -612,7 +644,10 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         if(err)return reject(Error('FFprobe 未能读取参考视频，请检查视频格式或换用短片。'));
         let data;
         try{data=JSON.parse(out)}catch{return reject(Error('FFprobe 未返回有效的视频信息。'))}
-        try{resolve(validateVideoProbe(data))}catch(e){reject(e)}
+        try{
+          const duration=validateVideoProbe(data),{width,height}=data.streams.find(s=>s.codec_type==='video');
+          resolve({duration,width,height});
+        }catch(e){reject(e)}
       });
       proc=child;
     });
@@ -913,17 +948,38 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     return j;
   }
   async function execute(j,p,f,initialBudgets,snapshot,drop) {
-    let task=null,sound=null,closeCheckpoint,complete=false;
+    let task=null,sound=null,scaled=null,closeCheckpoint,complete=false;
     const engine=p.engine?nextNative:native;
     try{
       const env=processEnv(snapshot,f.destination);
       if(p.refine)append(j,'第一步 · 12.5 fps · 生成原片并保留精修数据');
       if(p.mode==='r2v'){
         const video=p.refs.find(r=>r.kind==='video');
+        const track=child=>{proc=child};
+        let videoTokens=0;
         if(video){
           j.stage='核对参考视频时长';
-          const seconds=await probeVideo(j,env,snapshot.runtime.ffprobe,video.path);
+          const meta=await probeVideo(j,env,snapshot.runtime.ffprobe,video.path);
+          const seconds=meta.duration;
+          videoTokens=videoEstimate(meta);
           append(j,'参考视频 · '+seconds.toFixed(2)+' 秒，仅使用画面');
+        }
+        if(p.audioRef&&p.engine==='upstream'){
+          j.stage='核对参考音频时长';
+          const durations=[];
+          for(const source of [p.audioRef,...(p.extraAudioRefs||[])]){
+            if(j.cancelled)fail('本次操作已取消');
+            const info=await probeReference(snapshot.runtime,{kind:'audio',path:source},{env,track});
+            durations.push(info.duration);
+          }
+          const issue=audioIssue(durations);
+          if(issue)fail(issue);
+          append(j,'参考音频 · '+durations.length+' 段 · '+durations.reduce((a,b)=>a+b,0).toFixed(2)+' 秒');
+        }
+        if(p.refResize&&p.refs.some(r=>r.kind==='image')){
+          scaled=await prepareImages({cache:join('cache'),refs:p.refs,id:p.refResize,runtime:snapshot.runtime,
+            env,job:j,track,report:line=>append(j,line),video:videoTokens});
+          p.refs=scaled.refs;
         }
       }
       if(p.engine==='fitq'){
@@ -975,7 +1031,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       const media=drop?.framePath?[{path:drop.framePath}]:[...p.refs];
       if(sound)media.push({path:sound.output});
       if(p.engine){
-        for(const name of [p.audioRef,f.index,f.prompt,f.encoder,f.tokenizer,f.turbo,f.ear,f.wan,f.stats,f.image,f.lastImage,f.output,f.resumeDir])
+        for(const name of [p.audioRef,...(p.extraAudioRefs||[]),f.index,f.prompt,f.encoder,f.tokenizer,f.turbo,f.ear,f.wan,f.stats,f.image,f.lastImage,f.output,f.resumeDir])
           if(name)media.push({path:name});
       }else if(drop?.framePath&&!p.lora)args.push('--metadata','none');
       const label=k=>j.budgets[k]==='auto'?'自动（引擎分配）':j.budgets[k]+' GiB'+(p[k]==='auto'?'（自动）':'（手动）');
@@ -1059,6 +1115,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       preview.clear(j);
       j.end=Date.now();
       if(closeCheckpoint)try{if(closeCheckpoint(complete))append(j,'已保留最近完整采样断点。')}catch{append(j,'无法清理断点，请检查本地缓存目录。')}
+      if(scaled)try{await scaled.cleanup()}catch{append(j,'临时缩放图片仍被占用，请检查缓存目录。')}
       if(sound)try{sound.cleanup()}catch{append(j,'临时音频仍被占用，退出时将重试清理。')}
       try{await cleanup(task)}catch{append(j,'精修临时文件被占用，请在任务结束后检查缓存目录。')}
       if(drop)try{await drop.cleanup()}catch{append(j,'暂存的素材仍被占用，退出时将重试清理。')}
@@ -1070,7 +1127,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     receiving=req;
     let drop;
     try{
-      drop=await receiveDrop(req,root,body=>guard({...auto,engine:body.engine,ram:budget(body.ram??'auto'),vram:budget(body.vram??'auto'),previewStep:body.animatedPreview===true?1:0},body.action==='check'));
+      drop=await receiveDrop(req,root,body=>guard({...auto,...reserveSettings(body),engine:body.engine,ram:budget(body.ram??'auto'),vram:budget(body.vram??'auto'),previewStep:body.animatedPreview===true?1:0},body.action==='check'));
       receiving=null;
       if(drop.lastFramePath)drop.body.lastFrame=path.basename(drop.lastFramePath);
       return await start(drop.body,drop.body.action==='check',drop);
@@ -1117,6 +1174,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
         if(!v.image||!v.python||!snapshot.runtime.ffprobe)fail('参考生成需要 Wan VAE、Python、FFmpeg 和 FFprobe。');
         p.refs=p.refs.map(resolveReference);
         if(p.audioRef)p.audioRef=resolveReference({kind:'audio',path:p.audioRef}).path;
+        if(p.extraAudioRefs)p.extraAudioRefs=p.extraAudioRefs.map(path=>resolveReference({kind:'audio',path}).path);
       }
       const frameFile=name=>{
         if(!name||!/^[-\w.]+\.(?:png|jpe?g|webp)$/i.test(name))return '';

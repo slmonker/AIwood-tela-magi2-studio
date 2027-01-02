@@ -4,9 +4,9 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**R6 · One-click updates and UniPC2 LogSNR**　[Upgrade from R5](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-R5-to-R6-update.zip) · [Watch the 30-second dual-drive tutorial](https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/)
+**R7 · Tela v0.6.5**　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.03-r7) · [R6 → R7 update](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/AIwood-tela-magi2-studio-R6-to-R7-update.zip) · [中文视频](https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=zh) · [English video](https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=en)
 
-**[Windows x64 standard edition · R6 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r6)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · R7 · 142.9 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/AIwood-tela-magi2-studio-Windows-x64-20270103-r7.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/AIwood-tela-magi2-studio-Windows-x64-20270103-r7.zip.sha256)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
 **[RTX 20 series · SM75 R6 experimental build · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip)**　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip.sha256) · Use a separate folder and port 3075. W4A8 and INT8 only. Full rendering on RTX 20 hardware remains unverified. Use the standard ZIP for RTX 30, 40 and 50 series cards.
 
@@ -15,6 +15,34 @@ Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual work
 **Bring your own MAGI-2 weights and runtime dependencies.** The standard ZIP includes the compiled engine and excludes the VOVR runtime and weights. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
 
 Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for the native inference engine and MAGI-2 support. This independent community build retains Tela’s **[Business Source License 1.1](LICENSE)** and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).
+
+## R7 · VRAM and reference media
+
+**Upgrading from R6 Standard or VOVR**　Back up Studio, then choose **Update** while idle. For a manual upgrade, close Studio and merge the [R6 → R7 files](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/AIwood-tela-magi2-studio-R6-to-R7-update.zip) into the folder containing `launch.mjs`. Keep your models, settings and outputs. Use the separate SM75 build for RTX 20 series cards.
+
+- **VRAM reserve.** Under **Sampling and memory**, keep **VRAM budget** on **Auto**. Use a per-job reserve or set a fixed target with Conservative (3 GiB), Balanced (2 GiB), Aggressive (1.5 GiB) or Custom (1280–4096 MiB). Fixed targets include previews. If VRAM runs out, switch back to Auto.
+- **Window guidance.** Tela v0.6.5 checks workspace requirements before sampling. When a single window does not fit, check the log for available VRAM and a suggested frame count, if one fits. Select **Auto windows** or enter the suggested size manually.
+- **Reference images.** Two 3840 × 2160 images in the tutorial take an estimated 16,403 visual tokens, above the limit of 16,384. Auto-resizing to 1080p lowers that estimate to 4,163. The 2048, 1080p and 1024 presets accept up to 4, 8 and 16 images respectively. Originals are unchanged.
+- **Voice references.** In **References**, add an image or video, enable **Generate audio** and add up to 10 clips. Each clip may last 2–30 seconds and take up to 50 MiB, with a total duration of up to 60 seconds. Click the tags to tell the model whose voice to use. The compatibility engine accepts one clip.
+
+[R7 update poster (Chinese)](docs/AIwood-MAGI2-R7.png)
+
+### Balanced reserve test
+
+RTX 5090 D · MAGI-2 W4A8 · 8 UniPC2 LogSNR steps · no acceleration LoRA · 1280 × 720 · 25 fps
+
+Balanced completed one 10-second render. All 250 frames and the audio track decoded successfully. Free VRAM sampled every 2.5 seconds during sampling ranged from 1,661 to 2,489 MiB. The 2 GiB reserve is a target. This test covers one machine and configuration.
+
+### Reference images and voices
+
+Both videos include narration and on-screen captions. Click a cover to play.
+
+<table>
+<tr>
+<td width="50%"><a href="https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=zh"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/references/cover-zh.jpg" width="100%" alt="中文参考素材教程"></a><br><a href="https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=zh"><b>▶ 中文讲解 · 30 秒</b></a> · <a href="https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/TELA-MAGI2-References-ZH.mp4">MP4</a></td>
+<td width="50%"><a href="https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=en"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/references/cover-en.jpg" width="100%" alt="Image and voice reference tutorial"></a><br><a href="https://slmonker.github.io/AIwood-tela-magi2-studio/references/?lang=en"><b>▶ English · 30 s</b></a> · <a href="https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.03-r7/TELA-MAGI2-References-EN.mp4">MP4</a></td>
+</tr>
+</table>
 
 ## AI-generated demos
 
@@ -116,7 +144,7 @@ Under **Sampling and memory**, use **Auto** or set a ceiling of 2, 4, 6 or 8 buf
 
 ## VRAM and window continuity
 
-The main engine now uses [Tela v0.6.4](https://github.com/sfumato-ai/tela/releases/tag/v0.6.4). Studio selects the appropriate engine for each model. The compatibility engine is unchanged.
+The main engine now uses [Tela v0.6.5](https://github.com/sfumato-ai/tela/releases/tag/v0.6.5). Studio selects the appropriate engine for each model. The compatibility engine is unchanged.
 
 - **Single-window VRAM**　Sampling stages share temporary storage when their lifetimes do not overlap. The desktop and preview reserves stay in place. If memory is tight, disable live preview or try automatic windows.
 - **Window continuity**　For Euler text-to-video, enable automatic or manual windows. The default joint mode updates shared frames at every sampling step to reduce visible seams. Other options include a fixed prefix, a warm-up before joint sampling and the original engine behavior. Automatic mode can rebalance unusually short final windows.
@@ -137,7 +165,7 @@ Check the log for the requested and actual sizes. Memory pressure or short input
 ## First and last frames and multiple references
 
 - In Image to Video, select a first frame on the left and an optional last frame on the right. You can drop two images together and swap them using the center arrows. The model uses these images to guide the start and end, so decoded frames may differ slightly from the inputs.
-- For reference generation, W4A8, INT8 and other compatible models accept up to 50 images plus one video and one optional audio clip. Use @image1 through @image50 in the prompt. Memory usage grows with the number of references. Start with a few images and run a preflight.
+- **References** accepts up to 50 images and one video on supported models such as W4A8 and INT8. Start with a few images and check the visual token estimate. With auto-resize enabled, the selected size sets a lower image count limit. Assign clips to speakers in the prompt, for example “Use @audio1 for Lin and @audio2 for Kai.”
 - Older QTIP and E8P formats accept only a first frame and up to four reference images. FITQ 1.35 supports text to video only. Check the counter when changing models.
 
 ## Render your first clip
@@ -148,10 +176,10 @@ Check the log for the requested and actual sizes. Memory pressure or short input
 Open PowerShell in your downloads folder and run the command below. The result should match the hash shown here, ignoring letter case.
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270103-r7.zip).Hash
 ```
 
-`5bf079b10f5b4e73b0e4e9b3b7332252e0372013b0647788c26725c3781c5186`
+`37758c5b05e1ba157b78a8d719ed83c2e538ab984cad16213598058d41928bac`
 
 </details>
 
@@ -206,7 +234,7 @@ Download the entire `w4a8_sharded` folder from [Alissonerdx on ModelScope](https
 **[Download VOVR weights on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)** · [Quark mirror](https://pan.quark.cn/s/5e3cc6d18182) · [SHA-256 checksums](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
 - **VOVR offline edition R6** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
-- **The R6 standard ZIP linked above** excludes the VOVR runtime and weights. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
+- **The R7 standard ZIP linked above** excludes the VOVR runtime and weights. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
 
 **Where to put the files in Studio**　Open the folder containing `Start-Studio.cmd`. Place the `.safetensors` files directly in its `VOVR\models\` subfolder on any writable local drive. The downloads follow the ComfyUI layout. Copy just the files from `diffusion_models`, `vae` and `clip_vision`, keeping the original filenames.
 
@@ -237,7 +265,7 @@ Thanks to [PolyU-VCLab for VOVR](https://github.com/PolyU-VCLab/VOVR) and [Meta 
 <details>
 <summary>Building the expert chunk feature from source</summary>
 
-Follow the [build instructions](使用说明.md#r5-原生引擎构建--native-build) to apply the [combined patch](tools/tela-studio-v064-combined.patch) once to Tela v0.6.4. See the [build manifest](tools/064-build.json) for checksums. The standard ZIP contains both compiled engines.
+Follow the [build instructions](使用说明.md#r7-原生引擎构建--native-build) to apply the [combined patch](tools/tela-studio-v065-combined.patch) once to Tela v0.6.5. See the [build manifest](tools/065-build.json) for checksums. The standard ZIP contains both compiled engines.
 
 </details>
 

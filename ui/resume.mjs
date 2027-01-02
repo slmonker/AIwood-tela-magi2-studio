@@ -57,6 +57,7 @@ async function identity(id,p,f,raw,j){
   const refs=p.mode==='i2v'?[{kind:'first',path:f.image}]:[...p.refs];
   if(p.mode==='i2v'&&f.lastImage)refs.push({kind:'last',path:f.lastImage});
   if(p.audioRef)refs.push({kind:'audio',path:p.audioRef});
+  for(const file of p.extraAudioRefs||[])refs.push({kind:'audio',path:file});
   for(const ref of refs){
     const digest=crypto.createHash('sha256');
     for await(const chunk of fs.createReadStream(ref.path,{highWaterMark:1024*1024})){

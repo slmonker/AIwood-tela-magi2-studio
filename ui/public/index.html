@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=unipc0102r6"><link rel="stylesheet" href="/library.css?v=refiner3">
+<title>TELA Studio · MAGI-2 Refiner · R7 · v0.6.5</title><link rel="stylesheet" href="/magi.css?v=reserve0103"><link rel="stylesheet" href="/library.css?v=refiner3">
 <link rel="stylesheet" href="/language.css?v=lang0101">
 <link rel="stylesheet" href="/update.css?v=r6a">
 </head><body>
@@ -71,6 +71,17 @@
     <div class="row refTitle"><span>参考素材 <small>原生实验模式</small></span><button id="clearRefs" class="link" title="清空素材并移除提示词中的素材标签" hidden>清空素材</button></div>
     <p id="refLimitsHint"></p>
     <p id="refDropHint" hidden><strong>可直接拖入图片或视频</strong>，单张图片限 25 MiB，视频限 512 MiB。拖入的素材副本保存在此浏览器中。</p>
+    <div id="refScale" hidden>
+     <div class="scaleControls">
+      <label class="scaleToggle"><input id="autoResize" type="checkbox" role="switch" aria-controls="refResize"><span>自动缩放参考图</span></label>
+      <select id="refResize" aria-label="参考图缩放尺寸" aria-describedby="scaleHint" disabled>
+       <option value="2048">2048 · 最多 4 张</option>
+       <option value="1080p" selected>1080P · 最多 8 张</option>
+       <option value="1024">1024 · 最多 16 张</option>
+      </select>
+     </div>
+     <p id="scaleHint" hidden></p>
+    </div>
     <div class="refActions">
      <button id="pickRefImage">＋ 选择图片 <span id="refImageCount">0</span></button>
      <button id="pickRefVideo">＋ 选择视频 <span id="refVideoCount">0/1</span></button>
@@ -97,9 +108,17 @@
      <span translate="no" id="audioRefName" aria-live="polite"></span>
      <button type="button" id="removeAudioRef" class="link">移除</button>
     </div>
-    <p>用作声音参考，生成新的音轨。限 1 段，<span id="audioRefLimit">最长 30 秒</span>、50 MiB。<span id="audioRefDropHint" hidden>可直接拖入。</span></p>
+    <div id="moreAudio"></div>
+    <p><span id="audioRefLimit"></span> <span id="audioRefDropHint" hidden>可直接拖入。</span></p>
+    <p id="audioSummary" translate="no" hidden></p>
     <p id="audioRefFeedback" role="status" hidden></p>
    </fieldset>
+   <section id="tokenMeter" aria-label="Token 预测" hidden>
+    <div class="row"><strong>视觉 Token 预测</strong><output id="tokenTotal" class="mono"></output></div>
+    <meter id="tokenBar" min="0" max="16384" value="0" aria-label="预计视觉 Token 用量"></meter>
+    <div class="tokenParts" translate="no"><span id="tokenVisual"></span><span id="tokenText"></span></div>
+    <p id="tokenNote" role="status" hidden></p>
+   </section>
    <button type="button" id="cancelRefPick" hidden>取消选择</button>
    <div class="row promptRow"><label for="prompt">提示词</label><div class="promptActions">
     <button type="button" class="link" id="example">填入示例</button>
@@ -232,6 +251,17 @@
     <div>
      <label>内存预算<select id="ram" aria-describedby="budgetPreview"><option value="auto" selected>自动 (Auto)</option><option value="1">1 GiB</option><option value="2">2 GiB</option><option value="4">4 GiB</option><option value="6">6 GiB</option><option value="8">8 GiB</option><option value="12">12 GiB</option><option value="16">16 GiB</option><option value="32">32 GiB</option><option value="48">48 GiB</option><option value="64">64 GiB</option><option value="custom">自定义</option></select></label>
      <input id="customRam" type="number" min="1" step="1" inputmode="numeric" placeholder="正整数 GiB" aria-label="自定义内存预算（GiB）" aria-describedby="budgetHint" hidden>
+    </div>
+    <div id="reserveField" hidden>
+     <label>显存预留<select id="reserveMode" autocomplete="off" aria-describedby="reserveHint" disabled>
+      <option value="auto" selected>自动（随任务调整）</option>
+      <option value="conservative">保守 · 3 GiB</option>
+      <option value="balanced">均衡 · 2 GiB</option>
+      <option value="aggressive">激进 · 1.5 GiB</option>
+      <option value="custom">自定义</option>
+     </select></label>
+     <label id="reserveCustom" hidden>自定义预留（MiB）<input id="customReserveMiB" type="number" min="1280" max="4096" step="1" inputmode="numeric" value="2048" placeholder="1280–4096" aria-describedby="reserveHint" disabled></label>
+     <p id="reserveHint" aria-live="polite"></p>
     </div>
     <div id="expertChunkField" hidden>
      <label>专家分块<select id="expertChunk" autocomplete="off" aria-describedby="expertChunkHint expertChunkEstimate" disabled>
@@ -458,6 +488,6 @@
 </dialog>
 <div id="dropOverlay" hidden><span id="dropLabel"></span></div>
 <script src="/language.js?v=lang0101"></script>
-<script src="/en-service.js?v=unipc0102r6"></script><script src="/en-magi.js?v=unipc0102r6"></script><script src="/en-page.js?v=moe0102a"></script>
-<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=unipc0102r6"></script><script src="/update.js?v=r6a"></script></body></html>
+<script src="/en-service.js?v=r7-065"></script><script src="/en-magi.js?v=reserve0103"></script><script src="/en-page.js?v=moe0102a"></script>
+<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=refscale03"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=reserve0103"></script><script src="/magi.js?v=reserve0103"></script><script src="/update.js?v=r6a"></script></body></html>
 

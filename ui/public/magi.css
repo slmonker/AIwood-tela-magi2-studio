@@ -235,7 +235,7 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
   #refList li{gap:3px}
 }
 #model{text-overflow:ellipsis}
-#prefetchField,#expertChunkField{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px}
+#reserveField,#prefetchField,#expertChunkField{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px}
 #expertChunkEstimate{position:relative;max-width:100%;margin:0;padding:0 15px 0 0;color:var(--good);font-size:12px;line-height:1.55;text-align:start;text-wrap:balance;font-variant-numeric:tabular-nums}
 html:lang(en) #expertChunkEstimate{text-wrap:wrap}
 #expertChunkEstimate::after{content:"";position:absolute;top:calc(50% - 5px);right:3px;width:5px;height:5px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
@@ -243,7 +243,12 @@ html:lang(en) #expertChunkEstimate{text-wrap:wrap}
 #prefetchHint,#expertChunkHint{margin-top:2px;line-height:1.55;color:#c1c3ca;text-wrap:balance}
 #expertChunkBasis{grid-column:1/-1;margin:0;border-left:2px solid #48796c;padding-left:10px;line-height:1.65}
 #prefetchReport,#expertChunkReport{font-variant-numeric:tabular-nums}
-@media(max-width:490px){#prefetchField,#expertChunkField{grid-template-columns:minmax(0,1fr);row-gap:6px}}
+@media(max-width:490px){#reserveField,#prefetchField,#expertChunkField{grid-template-columns:minmax(0,1fr);row-gap:6px}}
+#reserveField>*{min-width:0}
+#reserveHint{line-height:1.55;color:#c1c3ca;margin:2px 0 0;overflow-wrap:anywhere}
+#reserveField:has(#reserveCustom:not([hidden])) #reserveHint{grid-column:1/-1}
+#reserveHint.warn{color:var(--orange)}
+#customReserveMiB[aria-invalid=true]{border-color:var(--orange)}
 #reserveSummary,#reserveMeter,#budgetPreview{font-variant-numeric:tabular-nums}
 #reserveSummary{margin-inline-start:12px;font-size:12px;white-space:nowrap}
 #reserveSummary,#reserveTarget,#retryHint{color:var(--orange)}
@@ -335,3 +340,32 @@ body:has(#transferDialog[open]){overflow:hidden}
   #transferSpace div{display:flex;align-items:baseline;justify-content:space-between;gap:7px}
   #transferSpace strong{margin:0}
 }
+
+#refScale{margin-top:11px;border-top:1px solid var(--line);padding-top:11px}
+.scaleControls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px}
+.scaleToggle{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:600}
+#autoResize{appearance:none;cursor:pointer;position:relative;display:block;margin:0;width:34px;height:20px;border-radius:20px;background:#41424c;transition:background-color .15s}
+#autoResize:checked{background:var(--orange)}
+#autoResize:before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;background:#fff;border-radius:50%;transition:transform .15s}
+#autoResize:checked:before{transform:translateX(14px);background:#18181c}
+#refResize{margin:0;padding:7px 9px;font-size:13px;width:auto;flex:1 1 152px;max-width:230px}
+#refResize:disabled{color:var(--dim);opacity:.83}
+#tokenMeter{padding:12px 14px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:#14151a;font-size:12px;line-height:1.6;--meter:var(--good)}
+#tokenMeter .row{flex-wrap:wrap;gap:3px 10px}
+#tokenMeter strong{font-size:13px;font-weight:600}
+#tokenMeter[data-level="near"]{--meter:#ffc476}
+#tokenMeter[data-level="over"]{--meter:#ff8a83}
+#tokenTotal{color:var(--meter);font-size:13px;font-variant-numeric:tabular-nums}
+#tokenBar{display:block;appearance:none;background:#30313a;width:100%;height:6px;border:0;border-radius:10px;overflow:hidden;margin:8px 0}
+#tokenBar::-webkit-meter-bar{border:0;background:#30313a;height:6px}
+#tokenBar::-webkit-meter-optimum-value{background:var(--meter);border-radius:10px}
+#tokenBar::-moz-meter-bar{background:var(--meter)}
+.tokenParts{display:flex;justify-content:space-between;gap:2px 10px;flex-wrap:wrap;color:var(--dim)}
+#tokenNote{margin:6px 0 0;color:#ffc294}
+#audioSummary{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.audioExtra{margin-top:6px;padding:5px 10px;border-radius:8px;background:var(--field)}
+.audioExtra .tag{font-size:12px;color:#ffad87;background:#382720;padding:5px 8px}
+.audioExtra .audioName{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;unicode-bidi:plaintext}
+.audioExtra button{flex-shrink:0}
+@media(max-width:460px){#refResize{max-width:none}.scaleControls{gap:10px}#tokenMeter{padding:10px}}
+

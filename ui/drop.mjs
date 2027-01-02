@@ -25,6 +25,9 @@ function parseHeader(bytes){
       fail('拖入的'+(kind==='image'?'图片':kind==='audio'?'音频':'视频')+'不能为空或超过 '+limit+' MiB。');
     tasks.push({size:drop.size,ext:drop.ext,index,kind});
   };
+  if(input.extraAudioRefs!==undefined&&(!Array.isArray(input.extraAudioRefs)||input.extraAudioRefs.length>9||
+     input.mode!=='r2v'||input.engine!=='upstream'||input.audio!==true||(!input.audioRef&&!input.audioRefDrop)))
+    fail('多段参考音频需要新版引擎，最多 10 段。');
   if(input.ref||input.frame&&input.mode!=='i2v')fail('请勿混用首帧和参考素材。');
   if(input.mode!=='i2v'&&(input.lastFrame||input.lastFrameDrop!==undefined))fail('尾帧仅支持图生视频。');
   if(input.audioRef!==undefined||input.audioRefDrop!==undefined){
@@ -60,13 +63,19 @@ function parseHeader(bytes){
       delete input.audioRefDrop;
     }
   }
+  for(const [i,item] of (input.extraAudioRefs||[]).entries()){
+    if(typeof item==='string'){referencePath('audio',item);continue}
+    if(!item?.drop||Object.keys(item).length!==1||Object.keys(item.drop).some(k=>k!=='size'&&k!=='ext'))
+      fail('拖入的参考音频参数无效。');
+    add('audio',item.drop,i);
+  }
   if(!tasks.length)fail('没有收到需要暂存的文件。');
   return {input,tasks};
 }
 
 export async function receiveDrop(req,root,beforeSave){
   const length=Number(req.headers['content-length']);
-  if(!Number.isSafeInteger(length)||length<3||length>maxHeader+1+(maxReferenceImages*25+512+50)*mib)
+  if(!Number.isSafeInteger(length)||length<3||length>maxHeader+1+(maxReferenceImages*25+512+10*50)*mib)
     fail('拖入素材总大小无效或超过限制。');
   const cache=path.resolve(root,'cache');
   let dir,handle;
@@ -124,7 +133,8 @@ export async function receiveDrop(req,root,beforeSave){
           handle=await fsp.open(dest,'wx',0o600);
           owned.push(dest);
           remaining=task.size;
-          if(task.kind==='audio')body.audioRef=dest;
+          if(task.kind==='audio'&&task.index>=0)body.extraAudioRefs[task.index]=dest;
+          else if(task.kind==='audio')body.audioRef=dest;
           else if(task.index===-1)framePath=dest;
           else if(task.index===-3)lastFramePath=dest;
           else body.refs[task.index]={kind:task.kind,path:dest};

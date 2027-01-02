@@ -122,8 +122,8 @@ globalThis.studioDraft=(()=>{
       editor.inert=true;
       let partial=false;
       try{
-        // The same draft can hold both I2V endpoints, 50 image references, a video and an audio clip.
-        const assets=Array.isArray(initial.assets)?initial.assets.slice(0,54).filter(id=>typeof id==='string'&&id.length===36):[];
+        // The same draft can hold both I2V endpoints, 50 image references, a video and ten audio clips.
+        const assets=Array.isArray(initial.assets)?initial.assets.slice(0,63).filter(id=>typeof id==='string'&&id.length===36):[];
         mediaKey=assets.join(',');
         if(assets.length){
           try{

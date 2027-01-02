@@ -42,11 +42,11 @@ const supportsEndFrame=s=>s?.endFrameVersion===1&&supportsDrop(s)&&supportsAdvan
 function imageLimit(s=current){
   const n=s?.maxReferenceImages;
   if(!Number.isInteger(n)||n<1)return 4;
-  return Math.min(n,supportsAdvanced(s,'r2v')?50:4);
+  return Math.min(n,supportsAdvanced(s,'r2v')?50:4,s?.refResizeLimits?.[resizeId(s)]??50);
 }
 function requiresAutoSpark(s=current){
   return supportsAdvanced(s)&&(
-    (mode==='i2v'&&!!lastPending)||(mode==='r2v'&&refCount('image')>4)||
+    (mode==='i2v'&&!!lastPending)||(mode==='r2v'&&(refCount('image')>4||moreAudio.length>0))||
     $('windowMode').value!=='off'||$('sampler').value!=='euler'||$('stepCache').value!=='off'||
     $('resumeEnabled').checked||!!s?.loras?.some(x=>x.upstreamOnly&&x.path&&
       loraKey(x.path)===loraKey($('lora').value||'')));
@@ -203,7 +203,9 @@ function syncEngine(s){
     for(const option of $('topk').options)option.hidden=option.disabled=false;
     if(compatTopk!==null){$('topk').value=compatTopk;compatTopk=null}
   }
-  put('audioRefLimit',enabled?'2–30 秒':'最长 30 秒');
+  put('audioRefLimit',audioLimit(s)>1?
+    '最多 10 段，每段 2–30 秒、最多 50 MiB，合计不超过 60 秒。点击编号插入提示词。':
+    enabled?'限 1 段，2–30 秒，最多 50 MiB。':'兼容引擎限 1 段，最长 30 秒，最多 50 MiB。');
   if(!advanced)return;
   if(enabled){
     const keep=$('topk'),allowed=info.sparkTopk||[0.25,0.3,0.4,0.5];
@@ -574,6 +576,34 @@ function renderDisk(s,doing){
   hint.classList.toggle('on',box.checked);
   transfer.update();
 }
+function reserveValues(){
+  if(!current?.reserveVersion||$('vram').value!=='auto'||isFitq())return {};
+  const reserveMode=$('reserveMode').value;
+  if(reserveMode==='custom')return {reserveMode,customReserveMiB:$('customReserveMiB').value};
+  return {reserveMode};
+}
+function refreshReserve(s,p,busy){
+  const field=$('reserveField'),select=$('reserveMode'),input=$('customReserveMiB');
+  const available=p.vram==='auto'&&p.engine!=='fitq';
+  const supported=s.reserveVersion>=1&&!!globalThis.magiReserve;
+  field.hidden=!available;
+  select.disabled=!available||!supported||busy;
+  const custom=available&&supported&&p.reserveMode==='custom';
+  $('reserveCustom').hidden=!custom;
+  input.disabled=select.disabled||!custom;
+  const amount=available&&supported?globalThis.magiReserve.fixedMiB(p):0;
+  const issue=amount===null?globalThis.magiReserve.invalid:'';
+  input.setAttribute('aria-invalid',String(!!issue));
+  const warn=!!issue||amount>0&&amount<2048;
+  const message=!supported?'请在任务结束后重启工作台，启用显存预留选项。':
+    issue||(custom?'可填 1280–4096 MiB。':'')+
+    (!amount?'根据分辨率、时长、参考素材和预览自动调整。':
+     warn?'预留已含预览。余量较小，显存不足时请改用自动。':
+     '固定总预留，已含预览。实际剩余显存可能更多。');
+  $('reserveHint').classList.toggle('warn',warn);
+  if($('reserveHint').textContent!==studioText(message))put('reserveHint',studioText(message));
+  return issue;
+}
 function values(){
   const media=mode==='r2v'?{refs:refs.map(({kind,path,file})=>file?{kind,drop:dropInfo(file)}:{kind,path})}:
     mode==='i2v'&&lastPending?{frame,lastFrameDrop:dropInfo(lastPending)}:{frame};
@@ -581,12 +611,14 @@ function values(){
   const animation=current?.previewVersion===1?{animatedPreview:$('animatedPreview').checked,previewStep:Number($('previewStep').value)}:{};
   const sound=!audioRef||!supportsAudioRef(current)?{}:audioRef.file?
     {audioRefDrop:dropInfo(audioRef.file)}:{audioRef:audioRef.path};
+  if(mode==='r2v'&&resizeId())media.refResize=resizeId();
+  if(mode==='r2v'&&moreAudio.length&&audioRef)sound.extraAudioRefs=moreAudio.map(r=>r.file?{drop:dropInfo(r.file)}:r.path);
   const expert=supportsExpertChunk()?{expertChunk:Number($('expertChunk').value)}:{};
   if(supportsPrefetch()){
     const slots=$('prefetchSlots').value;
     expert.prefetchSlots=slots==='auto'?'auto':Number(slots);
   }
-  return {mode,...media,...sound,...lora,...animation,...expert,...(diskEnabled()?{dualDisk:true}:{}),refiner:!!current?.refinerVersion&&$('refiner').checked,...Object.fromEntries(ids.map(id=>[id,readSetting(id)])),...upstreamValues()};
+  return {mode,...media,...sound,...lora,...animation,...expert,...reserveValues(),...(diskEnabled()?{dualDisk:true}:{}),refiner:!!current?.refinerVersion&&$('refiner').checked,...Object.fromEntries(ids.map(id=>[id,readSetting(id)])),...upstreamValues()};
 }
 // Match the final render dimensions. Never pass paths, the prompt, or file
 // objects to the estimator. Dropped references count the same as picked ones.
@@ -596,9 +628,10 @@ function budgetSettings(p){
   const media=p.mode==='r2v'?p.refs||[]:[];
   const seconds=Number(p.seconds),fps=Number(p.fps);
   return {model:p.model,mode:p.mode,res:p.res,aspect:p.aspect,width,height,seconds,fps,
+    reserveMode:p.reserveMode,customReserveMiB:p.customReserveMiB,
     frames:Math.round(seconds*fps),steps:Number(p.steps),images:media.filter(x=>x.kind==='image').length,
     hasLastFrame:p.mode==='i2v'&&!!(p.lastFrameDrop||p.lastFrame||p.hasLastFrame),
-    videos:media.filter(x=>x.kind==='video').length,audioRef:p.mode==='r2v'&&!!(p.audioRef||p.audioRefDrop),
+    videos:media.filter(x=>x.kind==='video').length,audioRef:p.mode==='r2v'&&!!(p.audioRef||p.audioRefDrop),extraAudioCount:p.extraAudioRefs?.length||0,
     audio:!!p.audio,lora:!!p.lora,animatedPreview:!!p.animatedPreview,previewStep:p.animatedPreview?Number(p.previewStep):0,
     spark:!!p.spark,sparkMode:p.sparkMode,topk:Number(p.topk)};
 }
@@ -717,12 +750,143 @@ function changeStrength(direction){
 }
 const refs=[];
 const refNames={image:'图片',video:'视频',audio:'音频'};
-const tooManyReferences=limit=>'当前模型最多可选 '+limit+' 张图片和 1 段视频。请移除多余素材或更换模型。';
+const tooManyReferences=limit=>resizeId()&&current.refResizeLimits[resizeId()]===limit?
+  '当前缩放档位最多允许 '+limit+' 张图片。请切换档位、关闭缩放或移除多余图片。':'当前模型最多可选 '+limit+' 张图片和 1 段视频。请移除多余素材或更换模型。';
 const refPattern=/@(图片|视频|image|video)(\d+)/gi;
 const refEmpty='请至少选择一张图片或一段视频。';
 const promptPlaceholder=$('prompt').placeholder,defaultPromptHint=$('promptHint').textContent;
 let pickingRef=null,refMessage='',audioRef=null,audioMessage='';
-let previousAudio=null,referenceOutput=true;
+let previousAudio=null,referenceOutput=true,moreAudio=[];
+// Each reference object lives as long as its selection, never cache by filename.
+const probeCache=new WeakMap();
+let probeQueue=Promise.resolve();
+async function inspectMedia(ref){
+  if(ref.file){
+    return new Promise((resolve,reject)=>{
+      const image=ref.kind==='image',el=document.createElement(image?'img':ref.kind);
+      const url=URL.createObjectURL(ref.file);
+      const timer=setTimeout(()=>finish(),12000);
+      function finish(meta){
+        clearTimeout(timer);el.onerror=el.onload=el.onloadedmetadata=null;
+        el.removeAttribute('src');URL.revokeObjectURL(url);
+        if(meta)resolve(meta);else reject(Error('metadata'));
+      }
+      el.onerror=()=>finish();
+      if(image)el.onload=()=>finish(el.naturalWidth?{width:el.naturalWidth,height:el.naturalHeight}:null);
+      else{
+        el.preload='metadata';el.muted=true;
+        el.onloadedmetadata=()=>finish(Number.isFinite(el.duration)&&el.duration>0&&(ref.kind==='audio'||el.videoWidth>0)?
+          {duration:el.duration,width:el.videoWidth,height:el.videoHeight}:null);
+      }
+      el.src=url;
+    });
+  }
+  const res=await fetch('/api/magi/refs',{method:'POST',redirect:'error',signal:AbortSignal.timeout(18000),
+    headers:{'Content-Type':'application/json','X-Tela-Paths':'1'},
+    body:JSON.stringify({action:'probe',kind:ref.kind,path:ref.path})});
+  if(!res.ok)throw Error('metadata');
+  return res.json();
+}
+function probeItem(ref){
+  if(probeCache.has(ref))return probeCache.get(ref);
+  const item={waiting:true};
+  probeCache.set(ref,item);
+  probeQueue=probeQueue.then(async()=>{
+    if(!refs.includes(ref)&&!sounds().includes(ref)){probeCache.delete(ref);return}
+    try{item.info=await inspectMedia(ref)}
+    catch{item.failed=true}
+    finally{item.waiting=false}
+    refreshControls();
+  }).catch(()=>{});
+  return item;
+}
+function resizeId(s=current){
+  return s?.refResizeLimits&&$('autoResize').checked?$('refResize').value:undefined;
+}
+function predict(s){
+  const meter=$('tokenMeter'),en=!!globalThis.studioLexicon?.isEn();
+  meter.hidden=mode!=='r2v'||!s?.refResizeLimits||!isUpstream(s);
+  const list=sounds(),audio=list.map(r=>probeCache.get(r)?.info?.duration);
+  if(mode==='r2v'&&s?.refResizeLimits&&s?.job?.state!=='running'&&!s.h3&&!locked)
+    for(const item of [...refs,...list])probeItem(item);
+  const missing=audio.some(d=>d==null);
+  const duration=audio.reduce((a,b)=>a+(b||0),0);
+  const summary= !list.length?'':(en?list.length+' / '+audioLimit(s)+' clips':list.length+' / '+audioLimit(s)+' 段')+
+    (missing?(list.some(r=>probeCache.get(r)?.failed)?(en?' · Check duration at preflight':' · 时长待预检'):' · …'):
+    ' · '+duration.toFixed(1)+' / '+(audioLimit(s)>1?60:30)+(en?' s':' 秒'));
+  $('audioSummary').hidden=!summary;
+  if($('audioSummary').textContent!==summary)put('audioSummary',summary);
+  if(meter.hidden)return;
+  const meta=refs.map(r=>probeCache.get(r));
+  const waiting=meta.some(r=>!r||r.waiting),unknown=meta.some(r=>r?.failed);
+  const pictures=refs.flatMap((r,i)=>r.kind==='image'&&meta[i]?.info?[meta[i].info]:[]);
+  const video=meta[refs.findIndex(r=>r.kind==='video')]?.info;
+  const id=resizeId(s);
+  let result;
+  try{result=magiReference.estimate(pictures,video,list.length,id&&pictures.length<=s.refResizeLimits[id]?id:null,wireTags($('prompt').value))}
+  catch{result=null}
+  const partial=waiting||unknown||!result;
+  const n=result?.vision||0,fmt=v=>v.toLocaleString('en-US');
+  const level=partial?'pending':n>16384?'over':n>=14746?'near':'ok';
+  meter.dataset.level=level;
+  const set=(key,val)=>{if($(key).textContent!==val)put(key,val)};
+  set('tokenTotal',(partial?(waiting?'…':'—'):'≈ '+fmt(n))+' / 16,384');
+  $('tokenBar').value=partial?0:Math.min(16384,n);
+  set('tokenVisual',partial?'':(en?'Images ':'图片 ')+fmt(result.images)+(en?' · Video ':' · 视频 ')+fmt(result.video)+(en?' · Labels ':' · 标记 ')+result.header);
+  set('tokenText',!result?'':(en?'Separate · Text ≈ ':'单独计算 · 正文约 ')+fmt(result.text)+(en?' · Audio tags ≈ ':' · 音频占位约 ')+result.audio);
+  const note=waiting?'正在读取参考素材信息…':unknown||!result?'部分素材信息无法读取，暂不能预测总量。':
+    level==='over'?'预计超出视觉上限，请缩小或减少参考图，或缩短参考视频。':
+    result.adjusted?'为预留上下文空间，将适当缩小参考图。':
+    level==='near'?'预计接近视觉上限，建议为视频和素材标记预留空间。':'';
+  $('tokenNote').hidden=!note;
+  set('tokenNote',studioText(note));
+}
+function audioLimit(s=current){
+  return s?.multiAudioVersion===1&&supportsAdvanced(s,'r2v')?10:1;
+}
+function sounds(){return audioRef?[audioRef,...moreAudio]:[]}
+function validateAddedAudio(items){
+  if(items.some(r=>r.kind!=='audio'))throw Error(audioFormats);
+  if(items.length&&audioLimit()>1&&sounds().length+items.length>10)throw Error('最多可添加 10 段参考音频。');
+  if(audioLimit()===1&&items.length>1)throw Error('兼容引擎只支持 1 段参考音频。');
+}
+function addSounds(items){
+  validateAddedAudio(items);
+  const all=audioLimit()>1?[...sounds(),...items]:items;
+  moreAudio=all.slice(1);
+  setAudioRef(all[0]);
+}
+function removeSound(i){
+  const list=sounds();
+  if(!list[i])return;
+  const p=$('prompt');
+  p.value=p.value.replace(/@(音频|audio)(\d+)/gi,(tag,kind,n)=>
+    Number(n)===i+1?'':Number(n)>i+1&&Number(n)<=list.length?'@'+kind+(Number(n)-1):tag);
+  list.splice(i,1);moreAudio=list.slice(1);
+  setAudioRef(list[0]||null);refreshControls();
+}
+function drawSounds(){
+  const box=$('moreAudio'),list=sounds(),en=!!globalThis.studioLexicon?.isEn();
+  const signature=JSON.stringify([en,list.map(r=>[r.path||r.file?.name,probeCache.get(r)?.info?.duration])]);
+  if(box.renderKey===signature)return;
+  box.renderKey=signature;
+  function name(el,ref){
+    const raw=ref?.file?.name||ref?.path||'',d=ref&&probeCache.get(ref)?.info?.duration;
+    el.title=raw;el.textContent=raw.split(/[\\/]/).pop()+(d?' · '+d.toFixed(1)+(en?' s':' 秒'):'');
+  }
+  name($('audioRefName'),audioRef);
+  $('audioRefTag').textContent=displayTag('@音频1');
+  box.replaceChildren(...moreAudio.map((r,i)=>{
+    const row=document.createElement('div'),b=document.createElement('button'),label=document.createElement('span'),del=document.createElement('button');
+    row.className='row audioExtra';b.type=del.type='button';b.className='tag';del.className='link';
+    const tag='@音频'+(i+2);b.textContent=displayTag(tag);b.onclick=()=>insertRef(tag);
+    label.className='audioName';label.translate=false;name(label,r);
+    del.textContent=studioText('移除');del.onclick=()=>removeSound(i+1);
+    row.append(b,label,del);return row;
+  }));
+}
+
+
 function restoreAudio(){
   if(previousAudio===null)return;
   referenceOutput=$('audio').checked;
@@ -746,10 +910,15 @@ function setAudioRef(item){
 }
 function audioRefIssue(s){
   if(mode!=='r2v')return '';
-  if(!audioRef&&!$('audioRefPath').value.trim())return '';
+  if(!audioRef&&!$('audioRefPath').value.trim())return /@(?:音频|audio)\d+/i.test($('prompt').value)?'请检查提示词中的参考音频编号。':'';
   if(!supportsAudioRef(s))return '当前服务不支持参考音频，请移除音频或重启工作台。';
-  if(!audioRef)return '请点击「添加」确认音频路径，或清空输入框。';
-  if(audioRef.file&&!audioDrop(s))return '当前服务不支持拖入音频，请重新选择文件。';
+  if($('audioRefPath').value.trim()||!audioRef)return '请点击「添加」确认音频路径，或清空输入框。';
+  if(sounds().length>audioLimit(s))return '兼容引擎只支持 1 段参考音频。';
+  const issue=magiReference.audioIssue(sounds().map(r=>probeCache.get(r)?.info?.duration),isUpstream(s));
+  if(issue)return issue;
+  for(const [,n] of $('prompt').value.matchAll(/@(?:音频|audio)(\d+)/gi))
+    if(!/^[1-9]\d?$/.test(n)||Number(n)>sounds().length)return '请检查提示词中的参考音频编号。';
+  if(sounds().some(r=>r.file)&&!audioDrop(s))return '当前服务不支持拖入音频，请重新选择文件。';
   if(!$('audio').checked)return '使用参考音频需勾选「生成音频」。如果只需画面，请移除参考音频。';
   return '';
 }
@@ -760,17 +929,14 @@ function refreshAudioRef(s){
   $('clearRefs').textContent=supported?'清空图片和视频':'清空素材';
   box.disabled=!s||locked||!!pickingRef||closed||!!pickingOutput||s.job?.state==='running';
   if(box.hidden)return '';
-  $('pickAudioRef').disabled=!supported;
-  $('pickAudioRef').textContent=audioRef?'重选音频':'＋ 选择音频';
+  const multi=audioLimit(s)>1;
+  $('pickAudioRef').disabled=!supported||(multi&&sounds().length>=10);
+  $('pickAudioRef').textContent=audioRef&&!multi?'重选音频':'＋ 选择音频';
   $('audioRefChoice').hidden=!audioRef;
-  $('audioRefPathRow').hidden=!!audioRef;
+  $('audioRefPathRow').hidden=!!audioRef&&!multi;
   $('addAudioRef').disabled=!path||!supported;
-  $('audioRefDropHint').hidden=!audioDrop(s)||!!audioRef;
-  const name=audioRef?.file?.name||audioRef?.path||'';
-  if($('audioRefName').title!==name){
-    $('audioRefName').title=name;
-    put('audioRefName',name.split(/[\\/]/).pop());
-  }
+  $('audioRefDropHint').hidden=!audioDrop(s)||sounds().length>=audioLimit(s);
+  drawSounds();
   const issue=audioRefIssue(s),feedback=audioMessage||issue;
   $('audioRefFeedback').hidden=!feedback;
   if($('audioRefFeedback').textContent!==feedback)put('audioRefFeedback',feedback);
@@ -778,7 +944,7 @@ function refreshAudioRef(s){
 }
 function addAudioPath(){
   if($('audioRefBox').disabled||!supportsAudioRef(current))return;
-  try{setAudioRef(parseRef($('audioRefPath').value))}
+  try{addSounds([parseRef($('audioRefPath').value)])}
   catch(e){audioMessage=e.message}
   refreshControls();
 }
@@ -828,7 +994,13 @@ function refreshReferences(s){
   if(mode!=='r2v')return '';
   if(!supported){selectMode('t2v');return ''}
   const count=refCount('image'),limit=imageLimit(s);
-  const hint='当前模型最多支持 '+limit+' 张图片和 1 段视频。可只选视频。';
+  $('refScale').hidden=!s.refResizeLimits;
+  $('refResize').disabled=!resizeId(s);
+  $('scaleHint').hidden=!resizeId(s);
+  const sizeHint=resizeId(s)==='1080p'?'横图限 1920×1080，竖图限 1080×1920。':'长边不超过 '+$('refResize').value+' 像素。';
+  const scaleText=studioText(sizeHint)+studioText('等比缩小副本，小图不放大，原图不变。');
+  if($('scaleHint').textContent!==scaleText)put('scaleHint',scaleText);
+  const hint=resizeId(s)?'当前最多可选 '+limit+' 张图片和 1 段视频。':'当前模型最多支持 '+limit+' 张图片和 1 段视频。可只选视频。';
   if($('refLimitsHint').textContent!==studioText(hint))put('refLimitsHint',hint);
   put('refImageCount',count+'/'+limit);
   put('refVideoCount',refCount('video')+'/1');
@@ -943,7 +1115,7 @@ async function pickRef(kind,index){
   try{
     const res=await fetch('/api/magi/refs',{method:'POST',redirect:'error',signal:controller.signal,
       headers:{'Content-Type':'application/json','X-Tela-Paths':'1'},
-      body:JSON.stringify({action:'pick',...pickerLocale(),kind,multiple:kind==='image'&&index===undefined})});
+      body:JSON.stringify({action:'pick',...pickerLocale(),kind,multiple:(kind==='image'||(sound&&audioLimit()>1))&&index===undefined})});
     const raw=await res.text();
     controller.signal.throwIfAborted();
     const result=raw.trim()?JSON.parse(raw):null;
@@ -953,7 +1125,7 @@ async function pickRef(kind,index){
     if(!paths.length||mode!=='r2v'||closed)return;
     const selected=paths.map(parseRef);
     if(selected.some(ref=>ref.kind!==kind))throw Error('请选择'+refNames[kind]+'文件。');
-    if(sound){setAudioRef(selected[0]);return}
+    if(sound){addSounds(selected);return}
     if(index===undefined)addRefs(selected);
     else{releaseRef(refs[index]);refs[index]=selected[0]}
     drawRefs();
@@ -1081,12 +1253,12 @@ function acceptDrop(data,last=false){
     return;
   }
   // Only R2V accepts audio. Validate the batch before changing mode or any selected files.
-  if(files.length>imageLimit()+1+(audioDrop(current)?1:0))throw Error(tooManyReferences(imageLimit()));
+  if(files.length>imageLimit()+1+(audioDrop(current)?audioLimit():0))throw Error(tooManyReferences(imageLimit()));
   const items=files.map(browserMedia);
   const audio=items.filter(r=>r.kind==='audio'),visual=items.filter(r=>r.kind!=='audio');
-  if(audio.length>1)throw Error('一次只能添加 1 段参考音频。');
+  validateAddedAudio(audio);
   addRefs(visual);
-  if(audio.length)setAudioRef(audio[0]);
+  if(audio.length)addSounds(audio);
   const switchMode=mode==='t2v';
   if(switchMode)selectMode('r2v');
   refMessage='';drawRefs();
@@ -1948,6 +2120,7 @@ function refreshControls(){
   refreshSpark(current);
   const refIssue=refreshReferences(current);
   const audioIssue=refreshAudioRef(current);
+  predict(current);
   const frameIssue=refreshDrop(current);
   const loraIssue=refreshLora(current);
   window.modelLibrary.refresh(current,locked||transfer.busy()||!!pickingRef||!!pickingOutput||savingOutput);
@@ -1962,7 +2135,7 @@ function refreshControls(){
   put('aspectSize',targetSize);
   put('size',targetSize+'  ·  '+p.fps+' fps');
   showActualSize();
-  put('length',p.prompt.length+' 字');
+  put('length',studioText(p.prompt.length+' 字')+(p.prompt&&$('tokenMeter').hidden?' · ≈ '+magiReference.textEstimate(p.prompt)+' Token':''));
   syncPromptSplit?.();
   const s=current;
   if(!s)return;
@@ -2004,6 +2177,7 @@ function refreshControls(){
     input.max=s.limits?.[id]||'';
   }
   const upstream=p.engine==='upstream',fitq=p.engine==='fitq';
+  const reserveIssue=refreshReserve(s,p,doing||locked);
   // Both native engines use the same Studio reserve target. Upstream then
   // measures workspace needs after encoding before sizing the weight cache.
   const planned=p.vram==='auto'&&!doing&&!fitq?suggestedBudget(s,settings):null;
@@ -2017,12 +2191,12 @@ function refreshControls(){
   const manualIssue=!s.limits?'需要更新工作台以使用资源预算。':
     p.vram!=='auto'&&vram>s.limits.vram?'显存预算超过当前可用量，请调低或选择自动。':
     p.ram!=='auto'&&ram>s.limits.ram?'内存预算超过当前可用量，请调低或选择自动。':'';
-  const reason=(upstream||fitq)?(pendingReason||s.checkGuard||s.gpuIssue||manualIssue||autoIssue):
-    pendingReason||s.guard||autoIssue||
+  const reason=(upstream||fitq)?(reserveIssue||pendingReason||s.checkGuard||s.gpuIssue||manualIssue||autoIssue):
+    reserveIssue||pendingReason||s.guard||autoIssue||
     (!s.limits||!Number.isFinite(vram)||!Number.isFinite(ram)?'请在当前任务结束后重新打开工作台，以启用新版预算设置。':'')||
     (ram>s.limits.ram?'内存预算超过当前可用量，请调低至 '+s.limits.ram+' GiB 以内。':'')||
     (vram>s.limits.vram?'显存预算超过当前可用量，请调低至 '+s.limits.vram+' GiB 以内。':'');
-  const checkReason=s.budgetVersion>=2?(pendingReason||s.checkGuard):reason;
+  const checkReason=s.budgetVersion>=2?(reserveIssue||pendingReason||s.checkGuard):reason;
   const small=s.budgetVersion>=2&&!s.gpuIssue&&((s.gpu?.totalMB<=16*1024&&s.gpu?.totalMB>0)||vram<=6||ram<=12);
   $('smallCard').hidden=!small||doing;
   $('trySmall').disabled=locked||doing;
@@ -2047,6 +2221,7 @@ function refreshControls(){
     upstream&&p.vram!=='auto'?'手动显存总预算包含计算工作区和权重缓存。手动模式不自动重试。':
     upstream?'先预留桌面和预览空间，再根据计算工作区大小分配权重缓存。'+
       (p.windowMode==='off'&&!p.resumeEnabled?'采样前若权重分配失败，会尝试分批读取并重试一次。':'分窗或断点任务不自动重试。'):
+    p.vram==='auto'&&p.reserveMode&&p.reserveMode!=='auto'?'采样前按计算所需空间调整权重缓存。实际缓存量见运行日志。':
     p.vram==='auto'&&s.budgetVersion>=4?'预留随分辨率、帧数、素材、预览和加速设置调整。首步完成前若显存不足，工作台会尝试减少缓存重试一次。':
     cacheHint+(reserve?'采样前按计算所需空间调整权重缓存。实际缓存量见运行日志。':
       s.budgetVersion>=2?'手动显存预算限制权重缓存，计算和解码另需显存。':'当前服务使用旧版预算。请等任务结束后退出并重新启动工作台。');
@@ -2164,6 +2339,7 @@ async function start(action){
     }
     // The receiver consumes the optional audio payload after every visual file.
     if(p.audioRefDrop)files.push(audioRef.file);
+    if(p.extraAudioRefs)for(const item of moreAudio)if(item.file)files.push(item.file);
     const request={...p,action,...(action==='render'?rtxSettings('rtxAuto'):{})};
     const body=files.length?new Blob([new TextEncoder().encode(JSON.stringify(request)+'\n'),...files],
       {type:'application/x-tela-media'}):request;
@@ -2192,7 +2368,11 @@ $('applyLoraSteps').onclick=()=>{
 };
 $('pickAudioRef').onclick=()=>pickRef('audio');
 $('audioRefTag').onclick=()=>{if(mode==='r2v'&&audioRef)insertRef('@音频1')};
-$('removeAudioRef').onclick=()=>{setAudioRef(null);refreshControls()};
+$('removeAudioRef').onclick=()=>removeSound(0);
+document.getElementById('languageMenu')?.addEventListener('click',()=>queueMicrotask(()=>{
+  if(current){drawSounds();predict(current);refreshControls()}
+}));
+$('autoResize').onchange=$('refResize').onchange=()=>{refMessage='';refreshControls();workspace?.save()};
 $('addAudioRef').onclick=addAudioPath;
 $('audioRefPath').oninput=()=>{audioMessage='';refreshControls()};
 $('audioRefPath').onkeydown=e=>{
@@ -2258,7 +2438,7 @@ $('windowMode').addEventListener('input',()=>{temporaryAutoWindow=false});
 for(const id of ['seconds','fps'])$(id).addEventListener('input',fitWindowToDuration);
 $('seconds').addEventListener('input',()=>{longWindowSeconds=null});
 $('topk').addEventListener('input',()=>{compatTopk=null});
-for(const id of [...ids,'expertChunk','prefetchSlots',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
+for(const id of [...ids,'expertChunk','prefetchSlots','reserveMode','customReserveMiB',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
 $('trySmall').onclick=()=>{
   $('res').value='360p';$('seconds').value='1';$('fps').value='12.5';fitWindowToDuration();
   $('compareNote').hidden=true;refreshControls();
@@ -2286,9 +2466,9 @@ window.modelLibrary.bind(async()=>{
 });
 // Only editable values belong in the draft. Job IDs, progress, transfer
 // operations, dialogs, output-directory edits and temporary URLs never do.
-const draftFields=[...ids,'expertChunk','prefetchSlots',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap','windowJoin',
+const draftFields=[...ids,'expertChunk','prefetchSlots','reserveMode','customReserveMiB',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap','windowJoin',
   'sampler','fitqSampler','stepCache','resumeEnabled','resumeId','lora','loraStrength','refiner',
-  'refinerSource','refinerModel','refinerScale','refinerNoise','rtxAuto','rtxRefiner','refPath','audioRefPath'];
+  'refinerSource','refinerModel','refinerScale','refinerNoise','rtxAuto','rtxRefiner','refPath','audioRefPath','autoResize','refResize'];
 const draftPanels=['samplingPanel','details','pathsPanel'];
 function captureWorkspace(keep){
   const fields={};
@@ -2303,7 +2483,7 @@ function captureWorkspace(keep){
     published:current?.job?.url||current?.job?.rtx?.sourceUrl||'',
     output:outputUrls.has(preview)?preview:'',animation:{...previewChoice},rememberedFps,
     first:pending?keep(pending):null,last:lastPending?keep(lastPending):null,
-    refs:refs.map(item),sound:audioRef?item(audioRef):null,
+    refs:refs.map(item),sound:audioRef?item(audioRef):null,moreAudio:moreAudio.map(item),
     previousAudio,referenceOutput,explicitSpark,savedStepCache,savedRefiner,compatTopk,longWindowSeconds,temporaryAutoWindow};
 }
 function applyWorkspace(data,resolveFile){
@@ -2358,6 +2538,12 @@ function applyWorkspace(data,resolveFile){
       const sound=restoreItem(data.sound);
       if(sound.kind!=='audio')throw Error('audio');
       audioRef=sound;
+      moreAudio=[];
+      for(const item of (Array.isArray(data.moreAudio)?data.moreAudio:[]).slice(0,9)){
+        const next=restoreItem(item);
+        if(next.kind!=='audio')throw Error('media');
+        moreAudio.push(next);
+      }
       referenceOutput=data.referenceOutput!==false;
     }catch{missing=true}
   }

@@ -151,7 +151,7 @@ const server = http.createServer(async (req, res) => {
       if(updater.blocked())return safeJson(res,409,{error:'正在更新工作台，请稍后重试。'});
       activeWrites++;writing=true;
     }
-    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',version:'0.6.4',root:ROOT});
+    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',version:'0.6.5',root:ROOT});
     if(url.pathname==='/api/magi/status'&&req.method==='GET'){
       const result=await magi.status(url.searchParams.has('refresh'));
       return safeJson(res,200,{...result,transferVersion:1,transfer:transfer.get()});
@@ -189,10 +189,10 @@ const server = http.createServer(async (req, res) => {
         return safeJson(res,403,{error:'请在本机工作台内选择模型或素材'});
       try{
         const refs=url.pathname==='/api/magi/refs';
-        const body=await readJson(req,refs?1024:65536);
+        const body=await readJson(req,refs?16384:65536);
         // Only this HTTP request owns its native picker. Closing a tab or
         // cancelling the fetch must not leave a modal process behind.
-        const picker=body?.action==='pick'?new AbortController():null;
+        const picker=body?.action==='pick'||(refs&&body?.action==='probe')?new AbortController():null;
         const disconnect=()=>picker?.abort();
         if(res.destroyed)return;
         if(picker)res.once('close',disconnect);

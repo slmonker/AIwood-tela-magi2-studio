@@ -619,10 +619,11 @@ export function referencePath(kind,value){
 export async function pickReference(kind,multiple=false,signal,lang){
   if(kind!=='image'&&kind!=='video'&&kind!=='audio')fail('未知的参考素材类型。');
   const filter=(kind==='audio'?'Audio':kind==='image'?'Images':'Videos')+'|'+mediaExtensions[kind].map(ext=>'*'+ext).join(';');
-  const many=kind==='image'&&multiple===true;
+  const many=(kind==='image'||kind==='audio')&&multiple===true;
   const result=await chooseLocal('file','',filter,many,signal,lang);
   if(many){
     const paths=result.path?result.path.split('\n').map(file=>referencePath(kind,file)):[];
+    if(kind==='audio'&&paths.length>10)fail('最多可添加 10 段参考音频。');
     if(paths.length>maxReferenceImages)fail('一次最多选择 '+maxReferenceImages+' 张图片。');
     return {paths};
   }

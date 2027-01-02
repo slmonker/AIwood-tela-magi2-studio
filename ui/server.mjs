@@ -1,3 +1,4 @@
+import {createUpdate} from './update.mjs';
 import {mediaHeaderLimit} from './upstream.mjs';
 import {createStudio} from './magi.mjs';
 import {createTransfer} from './transfer.mjs';
@@ -97,7 +98,7 @@ async function shutdownStudio() {
 
 // Serve only files belonging to this UI, including on upgrades of older folders.
 const publicFiles = new Set([
-  'index.html','budget.js','en-magi.js','en-page.js','en-service.js','language.css',
+  'index.html','update.js','update.css','budget.js','en-magi.js','en-page.js','en-service.js','language.css',
   'language.js','library.css','library.js','magi.css','magi.js','prompt-split.js','workspace.js'
 ]);
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.svg': 'image/svg+xml' };
@@ -117,7 +118,7 @@ async function serveFile(res, filePath, req) {
     fs.createReadStream(filePath, { start, end }).pipe(res);
     return true;
   }
-  res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': type.startsWith('text/') ? 'no-cache' : 'public, max-age=3600' });
+  res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': (type.startsWith('text/')||type.includes('javascript')) ? 'no-cache' : 'public, max-age=3600' });
   fs.createReadStream(filePath).pipe(res);
   return true;
 }
@@ -125,13 +126,31 @@ const outputs=outputStore(ROOT,{busy:()=>Boolean(magi.busy()||shuttingDown)});
 const transfer=createTransfer({root:ROOT,source:()=>magi.transferSource(),occupied:()=>Boolean(magi.busy()||shuttingDown)});
 const magi=createStudio({root:ROOT,config,gpuStatus:()=>magiGpuStatus(execFileAsync),
   occupied:()=>Boolean(transfer.busy()||shuttingDown),log,outputs});
+let activeWrites=0;
+const updater=createUpdate({root:ROOT,port:UI_PORT,server:()=>server,log,
+  occupied:()=>Boolean(activeWrites||shuttingDown||magi.busy()||transfer.busy())});
 const server = http.createServer(async (req, res) => {
+  let writing=false;
   try {
     res.setHeader('X-Content-Type-Options','nosniff');
     const expected=UI_HOST+':'+UI_PORT;
     if(req.headers.host!==expected||(req.headers.origin && req.headers.origin!=='http://'+expected)||
        (req.headers['sec-fetch-site'] && !['none','same-origin'].includes(req.headers['sec-fetch-site'])))return safeJson(res,403,{error:'仅允许本机工作台访问'});
     const url=new URL(req.url||'/','http://'+expected);
+    if(url.pathname==='/api/studio/update'){
+      if(req.method==='GET')return safeJson(res,200,updater.view());
+      if(req.method!=='POST'||req.headers.origin!=='http://'+expected||req.headers['x-studio-update']!=='1'||
+         !/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return safeJson(res,403,{error:'origin'});
+      const input=await readJson(req,64);
+      if(!input||Array.isArray(input)||typeof input!=='object'||Object.keys(input).length||url.search)
+        return safeJson(res,400,{error:'invalid'});
+      if(!updater.start())return safeJson(res,409,{error:'busy'});
+      return safeJson(res,202,updater.view());
+    }
+    if(!['GET','HEAD'].includes(req.method)){
+      if(updater.blocked())return safeJson(res,409,{error:'正在更新工作台，请稍后重试。'});
+      activeWrites++;writing=true;
+    }
     if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',version:'0.6.4',root:ROOT});
     if(url.pathname==='/api/magi/status'&&req.method==='GET'){
       const result=await magi.status(url.searchParams.has('refresh'));
@@ -197,6 +216,11 @@ const server = http.createServer(async (req, res) => {
         return safeJson(res,data?.action==='probe'?200:202,await magi.rtx(data));
       }catch(e){return safeJson(res,400,{error:e.message})}
     }
+    if(url.pathname==='/api/magi/vovr'&&req.method==='POST'){
+      if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return safeJson(res,415,{error:'请从本机工作台使用 VOVR 超分。'});
+      try{return safeJson(res,202,await magi.vovr(await readJson(req,4096)))}
+      catch(e){return safeJson(res,400,{error:e.message})}
+    }
     if(url.pathname==='/api/magi/refiner'&&req.method==='POST'){
       if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return safeJson(res,415,{error:'请从本机工作台使用精修。'});
       try{return safeJson(res,202,await magi.secondStep(await readJson(req,4096)))}
@@ -253,6 +277,8 @@ const server = http.createServer(async (req, res) => {
     log('error', e?.stack || message);
     if (!res.headersSent) safeJson(res, 500, { ok: false, error: message });
     else res.end();
+  } finally {
+    if(writing)activeWrites--;
   }
 });
 server.listen(UI_PORT, UI_HOST, () => {
@@ -260,6 +286,10 @@ server.listen(UI_PORT, UI_HOST, () => {
   console.log(line);
   if(process.argv.includes('--open'))spawn('explorer.exe', ['http://127.0.0.1:'+UI_PORT+'/'],{windowsHide:true,stdio:'ignore',env:previewEnv(process.env)}).unref();
   fs.appendFileSync(UI_LOG, `[${new Date().toISOString()}] ${line}\n`);
+  if(process.env.TELA_UPGRADE_BOOT==='1'&&process.send){
+    delete process.env.TELA_UPGRADE_BOOT;
+    process.send({root:ROOT,port:UI_PORT,tag:updater.current});
+  }
 });
 process.on('SIGINT',shutdownStudio);
 process.on('SIGTERM',shutdownStudio);

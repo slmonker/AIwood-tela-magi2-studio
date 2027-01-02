@@ -4,15 +4,15 @@
 
 在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-**R5 更新 · [长视频提示词自动分块](#r5-长视频提示词自动分块)**　一次写完整段剧情，采样前按实际窗数分配动作和对白。另见[磁盘预读缓冲区](#磁盘预读缓冲区)和[专家分块](#专家分块)。
+**R6 更新 · 一键更新与 UniPC2 LogSNR**　[从 R5 升级](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-R5-to-R6-update.zip) · [观看双盘并行读取教程，30 秒英文解说](https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/)
 
-**[下载 Windows x64 普通版 · R5 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r5)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**[下载 Windows x64 普通版 · R6 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r6)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
-**[RTX 20 系实验版 · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　仅支持 W4A8、INT8，使用独立端口 3075。未包含 RTX 补帧和 VOVR 组件。尚未在 20 系真卡上验证完整出片。RTX 30 / 40 / 50 系请下载上方普通版。
+**[RTX 20 系实验版 · SM75 R6 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip)**　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip.sha256) · 请单独解压，使用端口 3075，仅支持 W4A8 和 INT8。尚未在 20 系真卡上验证完整出片。RTX 30 / 40 / 50 系请下载普通版。
 
 **模型下载**　[MAGI-2 W4A8 · 魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI)　·　[VOVR · 魔搭](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)　·　[VOVR · 夸克备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[放置位置与使用方法](#magi-2-w4a8)
 
-请另备 **MAGI-2 权重和运行环境**。普通版包含编译好的引擎，不含 VOVR 超清组件。解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
+请另备 **MAGI-2 权重和运行环境**。普通版包含编译好的引擎，不含 VOVR 运行库和权重。解压后运行 `启动工作台.cmd`。GitHub 的 **Source code** 仅供查看源码、工具和补丁。
 
 感谢 [Sfumato AI 的 Tela 团队](https://github.com/sfumato-ai/tela) 提供原生推理引擎与 MAGI-2 支持。本项目是独立社区版本，保留 Tela 的 **[Business Source License 1.1](LICENSE)** 和[第三方声明](licenses/THIRD_PARTY_NOTICES.txt)。
 
@@ -75,6 +75,12 @@ RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 �
     </td>
   </tr>
 </table>
+
+## R6 一键更新和采样器
+
+- **从 R5 升级**　等任务结束后退出工作台，备份原目录。解压 [R5 → R6 更新包](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-R5-to-R6-update.zip)，把与 launch.mjs 同层的内容合并到 R5 普通版或 VOVR 版目录，保留原 config.json。RTX 20 系请单独使用 SM75 专用包。
+- **从 R6 开始**　工作台空闲时，点击右上角「一键更新」。程序会从 GitHub 下载匹配的新版，校验 SHA-256，备份并替换有变化的程序文件，然后重启。更新期间请保持服务窗口打开。个人配置、模型、VOVR、缓存和作品会保留。
+- **UniPC2 LogSNR**　在采样器中选择新选项，可点「设为 8 步」。建议先用单窗短片，关闭加速 LoRA 和采样步缓存。原有 Euler 和 UniPC 仍可选。
 
 ## R5 长视频提示词自动分块
 
@@ -142,10 +148,10 @@ RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 �
 在下载目录打开 PowerShell，运行以下命令。结果应与下方数值一致，大小写不限。
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip).Hash
 ```
 
-`248a898200cf4dde7bb4c21baff862f61f4cdee766ae0a916ec9d1b0f38a34c1`
+`5bf079b10f5b4e73b0e4e9b3b7332252e0372013b0647788c26725c3781c5186`
 
 </details>
 
@@ -158,7 +164,11 @@ RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 �
 
 ## 两块硬盘如何一起读
 
-在 **双盘加速** 中选择目标盘和缓存比例，按页面提示分批复制部分权重。完成后开启 **双盘并行读取**，从任务日志核对两块盘的读取量。请保留原始模型。
+[**▶ 观看双盘并行读取教程**](https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/) · 30 秒英文解说，英文字幕已嵌入画面 · [下载 MP4](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/MAGI-2-Dual-Drive-Reading-EN.mp4)
+
+<a href="https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/dual-drive/cover.jpg" width="760" alt="点击播放英文教程，演示如何选择两块不同的物理硬盘"></a>
+
+选好主模型后，点击 **管理缓存 → 双盘加速**。目标盘请选择另一块物理硬盘。空间足够时可选 **1/2**，写入后至少保留 **26 GiB**。点击 **开始建立缓存**，等待校验完成，再核对 **双盘并行读取** 的勾选状态和两个盘符。片中的传输进度为加速示意。
 
 两块**独立物理硬盘**可以同时提供不同批次的数据，减少 GPU 等待下一批权重的时间。同一硬盘划出的两个盘符共用读写带宽。如果主要耗时已经在 GPU 计算上，双盘带来的提升会变小。
 
@@ -195,8 +205,8 @@ RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 �
 
 **[魔搭下载 VOVR 权重](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)**　·　[夸克网盘备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[SHA-256 校验清单](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
-- **VOVR 离线版 R5** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
-- **本页的 R5 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
+- **VOVR 离线版 R6** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
+- **本页的 R6 普通版** 没有内置超清模型和运行库。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
 
 **工作台放置位置**　找到 `启动工作台.cmd` 所在的文件夹，将下载的 `.safetensors` 文件直接放入它下面的 `VOVR\models\`。魔搭和网盘按 ComfyUI 分类存放文件，复制到工作台时只取文件本身，跳过 `diffusion_models`、`vae`、`clip_vision` 等子目录。盘符可以自选，文件名保持不变。
 

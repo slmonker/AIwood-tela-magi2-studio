@@ -25,3 +25,6 @@ __pycache__/
 *.mkv
 *.webm
 *.wav
+/config.json
+/.studio-updates/
+*.local.json

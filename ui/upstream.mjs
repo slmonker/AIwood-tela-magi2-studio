@@ -1,6 +1,6 @@
 // sfumato-ai/tela v0.6.4 with Studio patches. The compatible renderer uses its own flags.
 const modelRoles=Object.freeze(['w4','i8','i4c','w3','exl2','exl3','exl4','exlm','fp8','nvfp4','bf16','gguf']);
-const samplers=Object.freeze(['euler','res_2s','dpmpp_2m','unipc']);
+const samplers=Object.freeze(['euler','res_2s','dpmpp_2m','unipc','unipc2_logsnr']);
 const stepCaches=Object.freeze(['off','reuse','tea','taylor','reuse+tea','reuse+taylor']);
 const sparkTopk=Object.freeze([0.25,0.3,0.4,0.5]);
 const modes=Object.freeze(['t2v','i2v','r2v']);
@@ -69,7 +69,7 @@ export function normalizeUpstream(body,p,maxSeconds=120){
   if((p.refine||body.refiner)&&p.fps!==12.5)fail('精修原片需要 12.5 fps。');
   if(resumeEnabled){
     if(p.steps<2)fail('至少采样两步才能保存中间断点。');
-    if(sampler==='unipc')fail('UniPC 不支持保存断点和续跑。');
+    if(sampler==='unipc'||sampler==='unipc2_logsnr')fail('UniPC 不支持保存断点和续跑。');
     if(stepCache!=='off')fail('使用断点时请关闭采样步缓存。');
   }
   if(sampler==='res_2s'&&!['off','reuse'].includes(stepCache))fail('RES 2S 仅支持关闭缓存或 Reuse。');
@@ -83,6 +83,22 @@ export function normalizeUpstream(body,p,maxSeconds=120){
   const prompt=p.mode==='r2v'?p.prompt.replace(/@(图片|视频|音频)(\d+)/g,
     (_,kind,index)=>({图片:'figure_',视频:'video_',音频:'audio_'})[kind]+index):p.prompt;
   return {...p,prompt,engine:'upstream',sampler,windowMode,...(join==='legacy'?{}:{windowJoin:join}),windowFrames,windowOverlap,stepCache,resumeEnabled,resumeId};
+}
+
+// MAGI-2 UniPC2 BH2: space the interior samples uniformly in log-SNR.
+// The binary applies the video and audio shifts separately, so the CSV
+// must contain unshifted values, with pure noise and clean endpoints.
+function logSnrKnots(steps){
+  if(!Number.isInteger(steps)||steps<1||steps>64)fail('采样步数应为 1 到 64 的整数');
+  if(steps<=2)return steps===1?'1,0':'1,0.5,0';
+  const bound=Math.log(15);
+  const values=[1];
+  for(let i=0;i<steps-1;i++){
+    const x=bound*(1-2*i/(steps-2));
+    values.push(Number((1/(1+Math.exp(-x))).toPrecision(12)));
+  }
+  values.push(0);
+  return values.join(',');
 }
 
 function budget(v){
@@ -99,6 +115,7 @@ function required(value,label){
 // reference resolver, or bound resume job, never a raw browser command line.
 export function upstreamArgs(p,files,budgets=p){
   if(p.engine!=='upstream')fail('引擎与采样参数不匹配。');
+  const logSnr=p.sampler==='unipc2_logsnr';
   const frames=Math.round(p.fps*p.seconds);
   const win=p.windowMode==='off'?upstreamWindowSpan(p.fps,p.seconds):p.windowFrames;
   // Zero is the native stream-only sentinel, never a user-entered budget.
@@ -107,10 +124,11 @@ export function upstreamArgs(p,files,budgets=p){
     '--checkpoint',required(files.index,'主模型'),'--text-encoder',required(files.encoder,'文本编码器'),
     '--tokenizer',required(files.tokenizer,'Tokenizer'),'--turbo-vae',required(files.turbo,'Turbo VAE'),
     '--size',p.width+'x'+p.height,'--frames',String(frames),'--fps',String(p.fps),
-    '--seed',String(p.seed),'--steps',String(p.steps),'--sampler',p.sampler,
+    '--seed',String(p.seed),'--steps',String(p.steps),'--sampler',logSnr?'unipc':p.sampler,
     '--vram-budget',stream?'0':budget(budgets.vram),'--ram-budget',budget(budgets.ram),
     '--step-cache',p.stepCache,'--spark',p.spark?'on':'off','--window-frames',String(win),
     '--prompt','@'+required(files.prompt,'提示词文件'),'-o',required(files.output,'输出文件')];
+  if(logSnr)a.push('--knots',logSnrKnots(p.steps),'--shift','7','--audio-shift','3');
   if(p.spark)a.push('--spark-topk',String(p.topk));
   if(p.windowMode==='manual')a.push('--window-overlap',String(p.windowOverlap));
   if(p.windowMode!=='off'&&p.sampler!=='euler')a.push('--window-blend','pin');

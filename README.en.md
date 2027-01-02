@@ -4,15 +4,15 @@
 
 Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual workspace supports text-to-video, image-to-video, audio and video references, long clips, dual-drive reading and refinement.
 
-**R5 update · [Automatic prompt splitting for long videos](#r5-automatic-prompt-splitting-for-long-videos)**　Write one script and let Studio assign each action and line before sampling. See also [disk read-ahead](#disk-read-ahead-buffers) and [expert chunk size](#expert-chunk-size).
+**R6 · One-click updates and UniPC2 LogSNR**　[Upgrade from R5](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-R5-to-R6-update.zip) · [Watch the 30-second dual-drive tutorial](https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/)
 
-**[Windows x64 standard edition · R5 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r5/AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r5)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · R6 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r6)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
-**[RTX 20 series experiment · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　W4A8 and INT8 only, on port 3075. This ZIP excludes RTX interpolation and VOVR. A full render on RTX 20 hardware remains unverified. Use the standard edition above for RTX 30 / 40 / 50 cards.
+**[RTX 20 series · SM75 R6 experimental build · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip)**　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-MAGI2-RTX20-SM75-Windows-x64-20270102-r6.zip.sha256) · Use a separate folder and port 3075. W4A8 and INT8 only. Full rendering on RTX 20 hardware remains unverified. Use the standard ZIP for RTX 30, 40 and 50 series cards.
 
 **Model downloads**　[MAGI-2 W4A8 on ModelScope](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI) · [VOVR on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI) · [VOVR on Quark](https://pan.quark.cn/s/5e3cc6d18182) · [Where to put the files](#magi-2-w4a8)
 
-**Bring your own MAGI-2 weights and runtime dependencies.** The standard ZIP includes the compiled engine and excludes the VOVR upscaling component. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
+**Bring your own MAGI-2 weights and runtime dependencies.** The standard ZIP includes the compiled engine and excludes the VOVR runtime and weights. Extract it and run `Start-Studio.cmd`. GitHub’s **Source code** archives contain the workspace source, tools and patches.
 
 Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for the native inference engine and MAGI-2 support. This independent community build retains Tela’s **[Business Source License 1.1](LICENSE)** and [third-party notices](licenses/THIRD_PARTY_NOTICES.txt).
 
@@ -75,6 +75,12 @@ Both runs used the same source prompt and seed 42. Both runs used dual-drive rea
     </td>
   </tr>
 </table>
+
+## R6 updates
+
+- **From R5**　Wait for jobs to finish, close Studio and back up the installation. Extract the [upgrade ZIP](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/AIwood-tela-magi2-studio-R5-to-R6-update.zip) and merge the files beside launch.mjs into your R5 standard or VOVR folder. Keep your existing config.json. The SM75 edition needs its own ZIP.
+- **From R6 onward**　Click **Update** while Studio is idle. Studio checks GitHub Releases for the right edition, verifies the SHA-256 digest, backs up changed files and restarts. Keep the server window open. Settings, models, VOVR, caches and outputs stay in place.
+- **UniPC2 LogSNR**　Select the new sampler and choose 8 steps. Try a short single-window clip with acceleration LoRA and step caching off. The original UniPC and Euler are still available.
 
 ## R5 automatic prompt splitting for long videos
 
@@ -142,10 +148,10 @@ Check the log for the requested and actual sizes. Memory pressure or short input
 Open PowerShell in your downloads folder and run the command below. The result should match the hash shown here, ignoring letter case.
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r5.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r6.zip).Hash
 ```
 
-`248a898200cf4dde7bb4c21baff862f61f4cdee766ae0a916ec9d1b0f38a34c1`
+`5bf079b10f5b4e73b0e4e9b3b7332252e0372013b0647788c26725c3781c5186`
 
 </details>
 
@@ -158,7 +164,11 @@ Open PowerShell in your downloads folder and run the command below. The result s
 
 ## Read from two drives
 
-Open **Dual-drive cache**. Choose a target drive and cache fraction. Copy the selected weights in batches, enable **Dual-drive reading**, then check the log for bytes read from each drive. Keep the original model intact.
+[**▶ Watch the 30-second walkthrough**](https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/) · English narration and on-screen captions · [Download MP4](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r6/MAGI-2-Dual-Drive-Reading-EN.mp4)
+
+<a href="https://slmonker.github.io/AIwood-tela-magi2-studio/dual-drive/"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/dual-drive/cover.jpg" width="760" alt="Play the English tutorial on setting up dual-drive reading with two physical drives"></a>
+
+Select your primary model, then open **Manage cache → Dual-drive cache**. Use a different physical disk for the cache. Choose **1/2** if space permits and leave at least **26 GiB** free. Click **Build cache**, wait for verification and check both drive letters under **Dual-drive reading**. The video shows a simulated transfer at increased speed.
 
 Two **physically separate drives** can fetch different batches of weights at the same time, reducing the time the GPU spends waiting for the next batch. Two partitions on one drive share its bandwidth. Gains decrease as GPU computation takes up more of the render time.
 
@@ -195,8 +205,8 @@ Download the entire `w4a8_sharded` folder from [Alissonerdx on ModelScope](https
 
 **[Download VOVR weights on ModelScope](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)** · [Quark mirror](https://pan.quark.cn/s/5e3cc6d18182) · [SHA-256 checksums](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
-- **VOVR offline edition R5** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
-- **The R5 standard ZIP linked above** does not include the upscaling component. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
+- **VOVR offline edition R6** includes all five weights and the upscaling runtime. Download individual files only to replace missing or damaged weights.
+- **The R6 standard ZIP linked above** excludes the VOVR runtime and weights. Adding weights alone will leave the upscaling controls unavailable. You can also process exported clips in [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) using that project's folder layout.
 
 **Where to put the files in Studio**　Open the folder containing `Start-Studio.cmd`. Place the `.safetensors` files directly in its `VOVR\models\` subfolder on any writable local drive. The downloads follow the ComfyUI layout. Copy just the files from `diffusion_models`, `vae` and `clip_vision`, keeping the original filenames.
 

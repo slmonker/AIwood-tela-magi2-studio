@@ -8,6 +8,14 @@ globalThis.studioLexicon.add({
   "选择或更换尾帧": "Choose or replace the last frame",
   "尾帧预览": "Last frame preview",
   "可同时拖入两张图，第一张为首帧，第二张为尾帧。每张不超过 25 MiB。": "Drop two images together to set the first and last frames in order. Up to 25 MiB each.",
+  // VOVR Studio 2x
+  "VOVR 二倍超清": "VOVR 2× upscaling",
+  "一键超清": "Upscale 2×",
+  "停止超清": "Stop upscaling",
+  "切换超清前后画面": "Compare source and upscaled video",
+  "超清前": "Source",
+  "超清版": "Upscaled",
+
   "在此浏览器自动保存": "Autosaves in this browser",
   "正在保存素材…": "Saving media…",
   "草稿已在本机保存": "Draft saved locally",

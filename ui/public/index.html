@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=prefetch0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
+<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=unipc0102r6"><link rel="stylesheet" href="/library.css?v=refiner3">
 <link rel="stylesheet" href="/language.css?v=lang0101">
+<link rel="stylesheet" href="/update.css?v=r6a">
 </head><body>
 <header><div class="bar">
  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#ff8556"/><path d="M9 11h22M9 20h13M9 29h22" stroke="#181617" stroke-width="3" stroke-linecap="round"/><circle cx="29" cy="20" r="3" fill="#181617"/></svg>TELA <span>STUDIO</span></div>
@@ -18,9 +19,15 @@
    <button type="button" role="menuitemradio" tabindex="-1" data-lang="en" lang="en" aria-checked="false">English</button>
   </div>
  </div>
- <div class="backend"><b id="indicator"></b><span id="health" role="status">连接本机</span><button id="refresh" title="刷新" aria-label="刷新">↻</button><button id="exit">退出</button></div>
+ <div class="backend"><b id="indicator"></b><span id="health" role="status">连接本机</span><button id="refresh" title="刷新" aria-label="刷新">↻</button><button type="button" id="studioUpdate" hidden translate="no" aria-controls="updateReport"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="updateText">一键更新</span><span id="updateVersion"></span></button><button id="exit">退出</button></div>
 </div></header>
 <main>
+ <div id="updateReport" translate="no" hidden>
+  <span id="updateNote" role="status" aria-live="polite"></span>
+  <progress id="updateMeter" max="100" value="0" aria-labelledby="updateNote" hidden></progress>
+  <a id="updateLink" href="https://github.com/slmonker/AIwood-tela-magi2-studio/releases" target="_blank" rel="noopener noreferrer">GitHub 发布页</a>
+  <button type="button" id="updateDismiss">×</button>
+ </div>
  <div class="notice" id="notice" hidden></div>
  <div class="layout">
   <div class="card editor">
@@ -155,8 +162,8 @@
      <label>长视频分窗<select id="windowMode" autocomplete="off" aria-describedby="windowHint">
       <option value="off" selected>单窗</option><option value="auto">自动分窗</option><option value="manual">手动分窗</option>
      </select></label>
-     <label>采样器<select id="sampler" autocomplete="off" aria-describedby="windowHint">
-      <option value="euler" selected>Euler</option><option value="unipc">UniPC</option><option value="res_2s">RES 2S</option><option value="dpmpp_2m">DPM++ 2M</option>
+     <label>采样器<select id="sampler" autocomplete="off" aria-describedby="windowHint logSnrHint">
+      <option value="euler" selected>Euler</option><option value="unipc">UniPC</option><option value="unipc2_logsnr" hidden disabled>UniPC2 LogSNR</option><option value="res_2s">RES 2S</option><option value="dpmpp_2m">DPM++ 2M</option>
      </select></label>
     </div>
     <div class="grid two" id="manualWindow" hidden>
@@ -170,6 +177,10 @@
      <p class="sub" id="joinHint"></p>
     </div>
     <p class="sub" id="windowHint"></p>
+    <div class="row" id="logSnrAdvice" hidden>
+     <span class="sub" id="logSnrHint" role="status"></span>
+     <button type="button" id="applyLogSnrSteps" class="link" aria-controls="steps" hidden>设为 8 步</button>
+    </div>
     <div id="singleOptions">
      <div class="grid two">
       <label>采样步缓存<select id="stepCache" autocomplete="off" aria-describedby="cacheHint">
@@ -291,6 +302,24 @@
      <label id="rtxRefinerOption" hidden><input type="checkbox" id="rtxRefiner" disabled>精修后自动补帧</label>
     </div>
     <p id="rtxNote" role="status" hidden></p>
+   </section>
+   <section id="vovrBox" aria-label="VOVR 二倍超清" hidden>
+    <div class="row vovrTitle">
+     <div class="vovrMeta">
+      <strong>VOVR Studio <span>2×</span></strong>
+      <span id="vovrSize" class="mono" hidden></span>
+     </div>
+     <button type="button" id="vovrStart" aria-describedby="vovrNote" disabled>
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3h6v6M17 3l-6 6M9 17H3v-6M3 17l6-6"/></svg>
+      <span>一键超清</span>
+     </button>
+     <button type="button" id="vovrStop" hidden>停止超清</button>
+     <div id="vovrCompare" role="group" aria-label="切换超清前后画面" hidden>
+      <button type="button" id="vovrBefore" aria-controls="player">超清前</button>
+      <button type="button" id="vovrAfter" aria-controls="player">超清版</button>
+     </div>
+    </div>
+    <p id="vovrNote" role="status" aria-live="polite"></p>
    </section>
    <section id="outputFolder" aria-label="视频输出目录" hidden>
     <div class="row">
@@ -429,6 +458,6 @@
 </dialog>
 <div id="dropOverlay" hidden><span id="dropLabel"></span></div>
 <script src="/language.js?v=lang0101"></script>
-<script src="/en-service.js?v=prefetch0102a"></script><script src="/en-magi.js?v=timeline0102a"></script><script src="/en-page.js?v=moe0102a"></script>
-<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=timeline0102a"></script></body></html>
+<script src="/en-service.js?v=unipc0102r6"></script><script src="/en-magi.js?v=unipc0102r6"></script><script src="/en-page.js?v=moe0102a"></script>
+<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=unipc0102r6"></script><script src="/update.js?v=r6a"></script></body></html>
 

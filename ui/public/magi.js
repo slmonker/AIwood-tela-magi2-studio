@@ -85,12 +85,14 @@ $('expertChunkEstimate').onclick=()=>{
 function blocksRefiner(s=current){return windowed(s)||isFitq(s)}
 function windowed(s=current){return isUpstream(s)&&$('windowMode').value!=='off'}
 const engineLimits=s=>({single:s?.upstream?.maxSingleSeconds||30,max:s?.upstream?.maxSeconds||120});
+const isUniPC=sampler=>sampler==='unipc'||sampler==='unipc2_logsnr';
+const supportsLogSnr=s=>s?.upstream?.samplers?.includes('unipc2_logsnr')===true;
 function upstreamValues(s=current){
   if(isFitq(s))return {engine:'fitq',sparkMode:'classic',sampler:$('fitqSampler').value,mode:'t2v',frame:'',spark:false,animatedPreview:false,refiner:false};
   if(!isUpstream(s))return {sparkMode:$('sparkMode').value==='auto'?
     (s?.sparkVersion>=1?'grouped':'classic'):$('sparkMode').value};
   const sampler=$('sampler').value,windowMode=$('windowMode').value;
-  const resumeEnabled=!!s.upstream.resume&&windowMode==='off'&&sampler!=='unipc'&&$('resumeEnabled').checked;
+  const resumeEnabled=!!s.upstream.resume&&windowMode==='off'&&!isUniPC(sampler)&&$('resumeEnabled').checked;
   return {engine:'upstream',sparkMode:'grouped',sampler,windowMode,
     ...(windowMode==='manual'?{windowFrames:Number($('windowFrames').value),windowOverlap:Number($('windowOverlap').value)}:{}),
     ...(windowMode!=='off'&&mode==='t2v'&&sampler==='euler'?{windowJoin:$('windowJoin').value}:{}),
@@ -169,6 +171,9 @@ function syncEngine(s){
   const info=s?.upstream;
   const lockedNow=locked||closed||transfer.busy()||!!pickingOutput||!!pickingRef||savingOutput||s?.job?.state==='running';
   syncFitq(s,lockedNow);
+  const supported=supportsLogSnr(s);
+  for(const opt of $('sampler').options)if(opt.value==='unipc2_logsnr')opt.disabled=opt.hidden=!supported;
+  if(info&&!supported&&$('sampler').value==='unipc2_logsnr')$('sampler').value='euler';
   const advanced=supportsAdvanced(s),fitq=isFitq(s),sparkMode=$('sparkMode');
   if(requiresAutoSpark(s)){
     if(sparkMode.value!=='auto')explicitSpark=sparkMode.value;
@@ -209,7 +214,13 @@ function syncEngine(s){
     for(const opt of keep.options)opt.hidden=opt.disabled=!allowed.includes(Number(opt.value));
   }
   for(const id of ['windowMode','windowFrames','windowOverlap','sampler'])$(id).disabled=lockedNow;
-  const manual=$('windowMode').value==='manual',unipc=$('sampler').value==='unipc';
+  const manual=$('windowMode').value==='manual',unipc=isUniPC($('sampler').value);
+  const logSnr=$('sampler').value==='unipc2_logsnr',atEight=Number($('steps').value)===8;
+  $('logSnrAdvice').hidden=!logSnr;
+  $('applyLogSnrSteps').hidden=!logSnr||atEight;
+  $('applyLogSnrSteps').disabled=lockedNow||!logSnr||atEight;
+  const stepHint=atEight?'已设为 8 步。建议先用单窗短片测试。':'建议先用单窗短片测试 8 步。';
+  engineMessage('logSnrHint',logSnr?stepHint+(multi?'分窗会固定衔接帧，不会按窗口自动分配提示词。':''):'');
   $('manualWindow').hidden=!manual;
   const joinable=multi&&mode==='t2v'&&$('sampler').value==='euler';
   const joinMode=$('windowJoin').value;
@@ -251,12 +262,13 @@ function syncEngine(s){
   const {single,max}=engineLimits(s);
   const manualHint='每窗从 33 帧起，按 4 帧递增。重叠填 0 为自动。';
   const methodHint=manual?manualHint:temporaryAutoWindow?'手动窗长已覆盖整段视频，本次改用自动分窗。':'自动模式根据显存估算，仅在需要时分窗。';
-  const pin=$('sampler').value==='euler'?'':'此采样器分窗时固定衔接帧。';
+  const pin=$('sampler').value==='euler'||logSnr?'':'此采样器分窗时固定衔接帧。';
   engineMessage('windowHint',multi?methodHint+pin+'分窗最长 '+max+' 秒，支持动态预览，暂停 Refiner、断点和采样步缓存。':
     '单窗最长 '+single+' 秒。生成更长视频时请选择自动或手动分窗。');
   const cache=$('stepCache').value;
   const cacheNote=save?'保存断点时关闭采样步缓存。':cache==='off'?'':'缓存可减少重复计算，可能改变画面并增加显存占用。';
-  engineMessage('cacheHint',(unipc?'UniPC 不支持保存断点和续跑。':'')+cacheNote);
+  const noResume=logSnr?'UniPC2 LogSNR 不支持保存断点和续跑。':unipc?'UniPC 不支持保存断点和续跑。':'';
+  engineMessage('cacheHint',noResume+cacheNote);
   $('resumeFields').hidden=!allowSave||(!save&&!list.length);
   select.disabled=lockedNow||!list.length||!allowSave;
   const item=allowSave?selectedCheckpoint(s):null;
@@ -270,6 +282,11 @@ function syncEngine(s){
     save?'仅保留最近一个完整采样步，成功后自动清理。取消或失败时会在工作台缓存中保留断点。':
     '可选择一条已保存的断点，继续中断的任务。');
 }
+$('applyLogSnrSteps').onclick=()=>{
+  if($('applyLogSnrSteps').hidden||$('applyLogSnrSteps').disabled||!supportsAdvanced()||$('sampler').value!=='unipc2_logsnr')return;
+  $('steps').value='8';
+  $('steps').dispatchEvent(new Event('input',{bubbles:true}));
+};
 for(const id of ['windowMode','sampler','stepCache','windowJoin'])$(id).onchange=refreshControls;
 for(const id of ['windowFrames','windowOverlap'])$(id).oninput=refreshControls;
 $('resumeEnabled').onchange=()=>{if(!$('resumeEnabled').checked)$('resumeId').value='';refreshControls()};
@@ -1141,7 +1158,35 @@ function updateClock(job){
   }
   put('eta',eta);
 }
+function showVovrProgress(job){
+  const track=$('taskTrack'),v=job.vovr||{};
+  const active=job.state==='running',done=job.state==='done';
+  const stopped=job.state==='cancelled'||job.cancelled||v.state==='cancelled';
+  const total=Math.max(0,Number(v.total)||0),frames=Math.min(total,Math.max(0,Number(v.frames)||0));
+  const value=Number(v.pct)||0;
+  const pct=done?100:Math.floor(Math.min(99,Math.max(0,value||100*frames/(total||1))));
+  const determinate=done||total>0||pct>0;
+  const state=done?'done':stopped?'stopped':!active?'error':determinate?'sample':'busy';
+  const title=stopped?'已停止':done?'超清完成':!active?'超清未完成':'VOVR 2× '+(determinate?pct+'%':'');
+  document.title=title+' · '+studioTitle;
+  const detail=done?'超清版已单独保存，可切换查看前后画面。':
+    stopped||!active?'输入视频已保留。':total>0?frames+' / '+total+' 帧':'超清版将单独保存。';
+  $('taskProgress').hidden=false;
+  $('percent').hidden=!determinate;
+  $('percent').className=done?'done':'';
+  put('percent',pct+'%');put('stepDetail',detail);
+  for(const id of ['sparkTiming','sparkReadout','weightCache'])$(id).hidden=true;
+  track.dataset.state=state;
+  track.setAttribute('aria-label','VOVR 超清进度');
+  track.setAttribute('aria-valuetext',detail);
+  if(determinate)track.setAttribute('aria-valuenow',String(pct));
+  else track.removeAttribute('aria-valuenow');
+  $('taskFill').style.width=state==='busy'?'':pct+'%';
+  $('taskLayer').style.width='0%';
+  updateClock(job);
+}
 function showProgress(job){
+  if(job.kind==='vovr')return showVovrProgress(job);
   const track=$('taskTrack'),p=job.progress;
   const rtx=job.rtx?.state?job.rtx:null;
   const done=rtx?rtx.state==='done':job.state==='done'||job.state==='checked';
@@ -1328,7 +1373,7 @@ async function fetchPreview(session,{url,step,width,height,frames,mode,rev,win,t
 }
 function syncPreview(s){
   const supported=s?.previewVersion===1&&!isFitq(s),job=s?.job;
-  const running=job?.state==='running',sampling=running&&!job.check&&!job.cancelled&&!job.rtx?.state&&job.kind!=='rtx';
+  const running=job?.state==='running',sampling=running&&!job.check&&!job.cancelled&&!job.rtx?.state&&job.kind!=='rtx'&&job.kind!=='vovr';
   const activeStep=sampling?job.previewStep||0:0;
   const toggle=$('animatedPreview'),select=$('previewStep');
   $('previewOption').hidden=!supported;
@@ -1367,9 +1412,9 @@ $('backPreview').onclick=()=>{
 };
 function display(url,manual=false){
   if(manual&&live){live.history=true;pausePreview()}
-  if(preview!==url){preview=url;$('player').src=url;$('save').href=url;rtxMessage=''}
+  if(preview!==url){preview=url;$('player').src=url;$('save').href=url;rtxMessage='';vovrMessage=''}
   markComparison();
-  showMedia();refreshRtx();markHistory();
+  showMedia();refreshPostProcessing();markHistory();
   if(manual){restoredOutput='';workspace?.save()}
 }
 const mainLabels=s=>s?.modelLabels||{w4:'W4A8',i8:'INT8'};
@@ -1387,10 +1432,10 @@ function drawHistory(){
   if(remaining>0)put('moreHistory','查看更多作品（还有 '+remaining+' 条）');
   $('history').replaceChildren(...historyFiles.slice(0,historyLimit).map(f=>{
     const b=document.createElement('button');
-    const role=/^MAGI2_(.+?)_\d+_[a-f0-9]{6}(?:_refined)?(?:_rtx2x)?\.mp4$/i.exec(f.name)?.[1];
+    const role=/^MAGI2_(.+?)_\d+_[a-f0-9]{6}(?:_refined)?(?:_rtx2x)?(?:_vovr2x)?\.mp4$/i.exec(f.name)?.[1];
     const format=Object.hasOwn(labels,role)?labels[role]:role?.toUpperCase()||'MAGI-2';
-    b.textContent=new Date(f.mtime).toLocaleString('zh-CN')+' · '+format+(/_refined(?:_rtx2x)?\.mp4$/i.test(f.name)?' · 精修版':'')+
-      (/_rtx2x\.mp4$/i.test(f.name)?' · RTX 2×':'')+' · '+(f.size/1048576).toFixed(1)+' MB';
+    b.textContent=new Date(f.mtime).toLocaleString('zh-CN')+' · '+format+(/_refined(?:_rtx2x)?(?:_vovr2x)?\.mp4$/i.test(f.name)?' · 精修版':'')+
+      (/_rtx2x(?:_vovr2x)?\.mp4$/i.test(f.name)?' · RTX 2×':'')+(/_vovr2x\.mp4$/i.test(f.name)?' · VOVR 2×':'')+' · '+(f.size/1048576).toFixed(1)+' MB';
     b.title=f.name;
     b.onclick=()=>display(f.url,true);return b;
   }));
@@ -1407,7 +1452,7 @@ async function historyList(){
   drawHistory();
   if(restoredOutput&&outputUrls.has(restoredOutput))display(restoredOutput);
   else if(!preview&&historyFiles[0])display(historyFiles[0].url);
-  else refreshRtx();
+  else refreshPostProcessing();
   restoredOutput='';
 }
 let outputUrls=new Set(),rtxMessage='';
@@ -1431,7 +1476,7 @@ async function readSourceRate(pair){
     const {fps}=await api('/api/magi/rtx',{action:'probe',url});
     if(!Number.isFinite(fps)||fps<=0||!outputUrls.has(url))return;
     sourceRates.set(source,after?fps/2:fps);
-    if(rtxPair()?.source===source){refreshRtx();showActualSize()}
+    if(rtxPair()?.source===source){refreshPostProcessing();showActualSize()}
   }catch{} // Frame doubling still uses the worker's own probe.
 }
 function rtxSettings(id){
@@ -1470,7 +1515,8 @@ function refreshRtx(){
   else if(rtx?.state==='error'&&pair?.source===rtx.sourceUrl){
     note=rtx.error||'补帧未完成，源片已保留。';warning=true;
   }else if(!blocked){
-    if(!available)note='从下方「本地作品」选择一条成片即可直接补帧。';
+    if(vovrPair()?.after)note='超清版无法补帧，请先切回超清前的视频。';
+    else if(!available)note='从下方「本地作品」选择一条成片即可直接补帧。';
     else if(pair.after&&!both)note='当前视频已补帧，不能重复处理。';
   }
   $('rtxNote').hidden=!note;$('rtxNote').classList.toggle('warn',warning);
@@ -1485,6 +1531,77 @@ $('rtxStart').onclick=async()=>{
   try{await api('/api/magi/rtx',{url:pair.source})}
   catch(e){rtxMessage=e.message}
   finally{
+    while(busyRead)await new Promise(resolve=>setTimeout(resolve,40));
+    locked=false;await refresh(true);
+  }
+};
+// Preserve the complete source suffix (including Refiner and RTX) and folder key.
+let vovrMessage='';
+function vovrPair(){
+  if(live&&!live.history||!/^\/files\/MAGI2_[a-z0-9]+_\d+_[a-f0-9]{6}(?:_refined)?(?:_rtx2x)?(?:_vovr2x)?\.mp4(?:\?folder=[a-z0-9-]+)?$/i.test(preview))return null;
+  const source=preview.replace(/_vovr2x\.mp4(?=\?|$)/i,'.mp4');
+  const result=source.replace(/\.mp4(?=\?|$)/i,'_vovr2x.mp4');
+  return {source,result,after:source!==preview};
+}
+function refreshVovrSize(){
+  const player=$('player'),pair=vovrPair();
+  const w=player.videoWidth,h=player.videoHeight;
+  $('vovrSize').hidden=!pair||player.hidden||!w||!h||player.readyState<1;
+  if(!$('vovrSize').hidden){
+    const dim=pair.after?w+' × '+h:w+' × '+h+' → '+(2*w)+' × '+(2*h);
+    if($('vovrSize').textContent!==dim)put('vovrSize',dim);
+  }
+}
+function refreshVovr(){
+  const info=current?.vovr;
+  $('vovrBox').hidden=info?.version!==1||info.installed===false||closed;
+  if($('vovrBox').hidden)return;
+  const job=current.job,task=job?.kind==='vovr'?job.vovr:null;
+  const running=job?.state==='running',converting=running&&!!task;
+  const pair=vovrPair(),start=$('vovrStart'),stop=$('vovrStop');
+  const available=pair&&outputUrls.has(preview);
+  const both=available&&outputUrls.has(pair.source)&&outputUrls.has(pair.result);
+  const busy=locked||transfer.busy()||running||current.output?.busy||!!pickingRef||!!pickingOutput||savingOutput;
+  start.hidden=!!(both||converting);
+  start.disabled=!!(!available||pair?.after||both||busy||!info.ready);
+  stop.hidden=!converting;
+  stop.disabled=!converting||!!job?.cancelled;
+  $('vovrCompare').hidden=!both||converting;
+  if(both){
+    $('vovrBefore').setAttribute('aria-pressed',String(!pair.after));
+    $('vovrAfter').setAttribute('aria-pressed',String(pair.after));
+  }
+  refreshVovrSize();
+  let note='宽高各放大 2 倍，超清版单独保存。',warning=false;
+  if(converting)note='正在处理视频，输入文件会保留。';
+  else if(both)note='超清版已单独保存，可切换查看前后画面。';
+  else if(!info.ready){note=info.reason||'VOVR 组件未就绪，请检查离线包。';warning=true}
+  else if(vovrMessage){note=vovrMessage;warning=true}
+  else if(task?.state==='error'&&pair?.source===task.sourceUrl){
+    note=task.error||'超清处理失败，请检查显存、驱动和磁盘空间。';warning=true;
+  }else if(pair?.after)note='这是超清版，无法再次放大。';
+  else if(busy)note='当前操作结束后即可使用一键超清。';
+  else if(!available)note='请先生成视频，或从「本地作品」选择一条成片。';
+  const hint=$('vovrNote');
+  hint.classList.toggle('warn',warning);
+  if(hint.textContent!==studioText(note))put('vovrNote',note);
+}
+function refreshPostProcessing(){refreshRtx();refreshVovr()}
+$('vovrBefore').onclick=()=>{const pair=vovrPair();if(pair&&outputUrls.has(pair.source))display(pair.source,true)};
+$('vovrAfter').onclick=()=>{const pair=vovrPair();if(pair&&outputUrls.has(pair.result))display(pair.result,true)};
+$('vovrStop').onclick=()=>{
+  if(current?.job?.kind==='vovr'&&current.job.state==='running'&&!current.job.cancelled)$('cancel').click();
+};
+$('vovrStart').onclick=async()=>{
+  const pair=vovrPair();
+  if(!current?.vovr?.ready||closed||locked||$('vovrStart').disabled||!pair||pair.after||
+     !outputUrls.has(pair.source)||outputUrls.has(pair.result)||current.job?.state==='running'||transfer.busy())return;
+  locked=true;vovrMessage='';refreshControls();
+  try{await api('/api/magi/vovr',{url:pair.source})}
+  catch(e){
+    if(vovrPair()?.source===pair.source)vovrMessage=e.message;
+    historyList().catch(()=>{});
+  }finally{
     while(busyRead)await new Promise(resolve=>setTimeout(resolve,40));
     locked=false;await refresh(true);
   }
@@ -1589,7 +1706,7 @@ $('saveOutput').onclick=async()=>{
   try{
     const output=await api('/api/output-folder',{action:'save',path});
     outputRevision++;
-    historyLimit=8;outputUrls.clear();sourceRates.clear();rtxMessage='';
+    historyLimit=8;outputUrls.clear();sourceRates.clear();rtxMessage='';vovrMessage='';
     if(current){current.output=output;if(current.refiner)current.refiner.sources=[]}
     closeOutputEditor();
     $('historyBox').hidden=true;
@@ -1672,7 +1789,8 @@ function markComparison(){
   const j=current?.job;
   const hd=j?.refinedUrl||(j?.secondStep&&j.state==='done'&&(j.rtx?.sourceUrl||j.url));
   if(j?.secondStep&&j.baseUrl&&hd)comparison={base:j.baseUrl,hd};
-  else if(j?.kind!=='rtx'||!comparison||![comparison.base,comparison.hd].includes(j.rtx?.sourceUrl))comparison=null;
+  else if(!['rtx','vovr'].includes(j?.kind)||!comparison||
+    ![comparison.base,comparison.hd].includes(j.sourceUrl||j.rtx?.sourceUrl))comparison=null;
   const available=!!comparison;
   $('refineCompare').hidden=!available;
   $('showBase').setAttribute('aria-pressed',String(available&&comparison.base===preview));
@@ -1785,13 +1903,14 @@ $('startRefine').onclick=()=>handleRefiner('refine');
 $('discardSource').onclick=()=>handleRefiner('discard');
 $('stopRefine').onclick=()=>$('cancel').click();
 function showActualSize(){
+  refreshVovrSize();
   const player=$('player');
   if(!preview||player.hidden||!player.videoWidth||live&&!live.history)return;
   const pair=rtxPair();
   const fps=pair?.rate?'  ·  '+formatRate(pair.rate*(pair.after?2:1)):
     /_refined\.mp4(?:\?|$)/i.test(preview)?'  ·  25 fps':
     current?.refiner?.sources?.some(x=>x.url===preview)?'  ·  12.5 fps':'';
-  put('size',player.videoWidth+' × '+player.videoHeight+fps+(pair?.after?'  ·  RTX 2×':''));
+  put('size',player.videoWidth+' × '+player.videoHeight+fps+(vovrPair()?.after?'  ·  VOVR 2×':pair?.after?'  ·  RTX 2×':''));
 }
 $('player').addEventListener('loadedmetadata',showActualSize);
 function refreshModels(s){
@@ -1833,7 +1952,7 @@ function refreshControls(){
   const loraIssue=refreshLora(current);
   window.modelLibrary.refresh(current,locked||transfer.busy()||!!pickingRef||!!pickingOutput||savingOutput);
   syncRefine(current);
-  refreshRtx();
+  refreshPostProcessing();
   const p=values();
   const settings=budgetSettings(p);
   const engineIssue=current?upstreamIssue(current,p):'';
@@ -1919,11 +2038,11 @@ function refreshControls(){
   const amount=planned?.deferred?'显存将在启动时估算':(p.vram==='auto'?'预计启动预算 ':'显存权重上限 ')+vram+' GiB';
   const estimate=(upstream||fitq)?(upstream&&p.vram!=='auto'?'显存总预算 ':'显存 ')+(p.vram==='auto'?'自动':vram+' GiB')+' · 内存 '+(p.ram==='auto'?'自动':ram+' GiB'):
     amount+' · 内存 '+ram+' GiB'+(pin?' · 锁页上限 '+pin+' GiB':'');
-  put('budgetPreview',doing?(job.budgetLine||'正在核对任务预算…'):reason?autoIssue||'资源检查通过后显示预算。':estimate);
+  put('budgetPreview',doing&&job.kind==='vovr'?'超清处理期间不加载主模型。':doing?(job.budgetLine||'正在核对任务预算…'):reason?autoIssue||'资源检查通过后显示预算。':estimate);
   const cacheHint=!s.cacheVersion?'等任务结束后，退出并重新启动工作台以启用新版权重缓存。':
     pin?'内存充足时会多缓存模型权重。锁页上限包含传输缓冲，启动前会复核可用内存。':
     automatic?'自动预算会在启动前按空闲量重算。':'';
-  const hint=doing?'实际分配和缓存调整见运行日志。':
+  const hint=doing&&job.kind==='vovr'?'':doing?'实际分配和缓存调整见运行日志。':
     fitq?'FITQ 使用独立的 Python 运行环境。请在运行日志中查看资源分配。':
     upstream&&p.vram!=='auto'?'手动显存总预算包含计算工作区和权重缓存。手动模式不自动重试。':
     upstream?'先预留桌面和预览空间，再根据计算工作区大小分配权重缓存。'+
@@ -1959,6 +2078,9 @@ function refreshControls(){
     // One job can first expose the source and then publish a second, doubled file.
     const published=job.url||job.rtx?.sourceUrl;
     if(published&&seen!==job.id+published){
+      if(job.kind==='vovr'&&job.state==='done'&&job.sourceUrl===vovrPair()?.source){
+        outputUrls.add(job.sourceUrl);outputUrls.add(published);
+      }
       seen=job.id+published;restoredOutput='';display(published);
       workspace?.published(published);historyList().catch(()=>{});
     }
@@ -1998,7 +2120,7 @@ async function refresh(force=false,jobOnly=false){
     await workspace?.restore();
     refreshControls();
   }catch(e){
-    current=null;syncExpertChunk(null,true);$('modelHint').hidden=$('upstreamOptions').hidden=$('fitqOptions').hidden=true;syncPreview(null);refreshOutput(null);refreshRtx();showReserve(0,0);showRetry(null);put('budgetPreview','连接恢复后重新估算预算。');notify('本地服务不可用。'+e.message);
+    current=null;syncExpertChunk(null,true);$('modelHint').hidden=$('upstreamOptions').hidden=$('fitqOptions').hidden=true;syncPreview(null);refreshOutput(null);refreshPostProcessing();showReserve(0,0);showRetry(null);put('budgetPreview','连接恢复后重新估算预算。');notify('本地服务不可用。'+e.message);
     $('refBox').disabled=$('refMode').disabled=true;refreshDrop(null);refreshAudioRef(null);
     document.title='连接中断 · '+studioTitle;put('health','连接中断');
     $('check').disabled=$('render').disabled=true;
@@ -2153,7 +2275,7 @@ $('cancel').onclick=async()=>{if(!confirmStudio('停止本工作台这一次操�
 $('exit').onclick=async()=>{
   if(!confirmStudio('退出本工作台并停止它启动的任务？'))return;
   if(workspace&&!await workspace.flush()&&!confirmStudio('草稿未能完整保存，仍要退出吗？'))return;
-  try{await api('/api/shutdown',{});closed=true;endPreview();syncEngine(current);refreshOutput(current);refreshRtx();put('health','已退出');notify('工作台已关闭，可以关闭此页面。');$('check').disabled=$('render').disabled=true}
+  try{await api('/api/shutdown',{});closed=true;endPreview();syncEngine(current);refreshOutput(current);refreshPostProcessing();put('health','已退出');notify('工作台已关闭，可以关闭此页面。');$('check').disabled=$('render').disabled=true}
   catch(e){notify(e.message)}
 };
 $('refresh').onclick=()=>refresh(true);
@@ -2191,6 +2313,7 @@ function applyWorkspace(data,resolveFile){
     const el=$(id),v=fields[id];
     if(el.type==='checkbox'){if(typeof v==='boolean')el.checked=v;return}
     if(typeof v!=='string'||v.length>12000)return;
+    if(id==='sampler'&&v==='unipc2_logsnr'&&!supportsLogSnr(current)){missing=true;return}
     if(el.tagName==='SELECT'&&!Array.from(el.options).some(opt=>opt.value===v)){
       if(v)missing=true;
       return;

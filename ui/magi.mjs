@@ -14,6 +14,7 @@ import {library,pickLocal,pickReference,referencePath,validateLora} from './libr
 import {receiveDrop} from './drop.mjs';
 import {gpuIssue} from './gpu.mjs';
 import {rtxInfo,rtxSource,videoInfo,wantsRtx,interpolate} from './rtx.mjs';
+import {vovrInfo,vovrSource,runVovr} from './vovr.mjs';
 import {jobKey,findRefiner,settings,workerArgs,refineTask,keepSource,sources,removeSource,outputTask,cleanup} from './refiner.mjs';
 
 // Set to 1 only when the native binary accepts the MAGI-2 reference flags.
@@ -561,7 +562,9 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(input?.action!=='pick')fail('未知的参考素材操作');
     return pickReference(input.kind,input.multiple,signal,input.lang);
   }
-  function busy(){return !!receiving||job?.state==='running'}
+  // A child may emit 'error' before its 'close' event. Keep ownership of
+  // the GPU slot until the process has actually released its resources.
+  function busy(){return !!receiving||!!proc||job?.state==='running'}
   const hostInfo=headroom=>({total:os.totalmem()/gb,headroom,env:process.env});
   async function status(force=false){
     if(!probing) probing=Promise.all([gpuStatus(),queueSize()]).finally(()=>{probing=null});
@@ -571,7 +574,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     const animated=resourcePlan(gpu,free,queue,{...auto,previewStep:1},hostInfo(free));
     const snapshot=paths.snapshot(force&&!busy());
     return {...snapshot.info,dualDisk:dualStatus(root,snapshot.files,force),upstream:{...upstreamInfo(file(nextNative)),sources:checkpoints.list()},fitq:fitqInfo(root,snapshot.runtime),rtx:rtxInfo(root,snapshot.runtime,gpu),refinerVersion:1,refinerFoldersVersion:1,refiner:{...findRefiner(root,config,snapshot).info,trainedSizes,sources:sources(root,outputs?.target?.())},
-      native:file(native),checker:file(checker),free,gpu,queue,job,progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
+      native:file(native),checker:file(checker),free,gpu,queue,job,vovr:vovrInfo(root,gpu),progressVersion:1,cacheVersion:1,sparkVersion:1,r2vVersion,audioRefVersion,loraVersion,dropVersion:1,pickerVersion:1,
       endFrameVersion:file(nextNative)?1:0,maxReferenceImages:file(nextNative)?maxReferenceImages:compatImageLimit,
       prefetchVersion:acceptsPrefetch(nextNative)?1:0,
       expertChunkVersion:1,expertChunkEngines:{upstream:acceptsExpertRows(nextNative),compat:acceptsExpertRows(native)},
@@ -845,6 +848,70 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     void finishRtx(j,snapshot,destination,source).finally(()=>{j.end=Date.now()});
     return j;
   }
+  // Manual post-processing shares Studio's job lock with rendering and RTX.
+  // Only a URL from the active output root can be submitted by the browser.
+  async function vovr(body){
+    if(proc)fail('上一个模型进程尚未退出，请稍后再超分。');
+    if(busy()||occupied())fail('已有任务运行中，请等它结束。');
+    if(!body||Object.keys(body).length!==1||typeof body.url!=='string')
+      fail('请选择一条工作台生成的视频。');
+    const source=vovrSource(outputs,body.url);
+    const destination=outputs.writable();
+    const stage='检查 VOVR 超分资源';
+    const j={id:crypto.randomUUID(),kind:'vovr',state:'running',stage,check:false,
+      sourceUrl:source.url,url:source.url,start:Date.now(),lines:[],previewStep:0,
+      progress:{phase:'vovr'},
+      vovr:{state:'running',sourceUrl:source.url,url:'',pct:0,frames:0,total:0,stage,error:''}};
+    job=j;
+    const guardVovr=async()=>{
+      if(j.cancelled)fail('超分已取消。');
+      const [gpu,queue]=await Promise.all([gpuStatus(),queueSize()]);
+      if(j.cancelled)fail('超分已取消。');
+      if(proc)fail('上一个模型进程尚未退出，请稍后再超分。');
+      if(occupied())fail('已有任务运行中，请等它结束。');
+      const info=vovrInfo(root,gpu);
+      if(!info.ready)fail(info.reason);
+      const problem=activity(gpu,queue);
+      if(problem)fail(problem.reason);
+      if(!(gpu.freeMB>=2048))fail('可用显存不足 2 GiB，请稍后再超分。');
+      if(outputs.resolveFile(destination.key,source.name)!==source.file)
+        fail('找不到视频，请刷新历史作品。');
+      return gpu;
+    };
+    const track=child=>{
+      proc=child;
+      child?.once?.('close',()=>{if(proc===child)proc=null});
+      if(child&&j.cancelled)child.kill();
+    };
+    async function finishVovr(){
+      const fallback='超分未完成，请检查可用空间和运行环境。';
+      try{
+        // Generation, refinement and interpolation have no resident model
+        // service. Their model processes release memory on exit.
+        append(j,'已确认工作台的生成、精修和补帧进程均已退出，正在检查超分资源。');
+        const result=await runVovr({root,source,job:j,track,append,guard:guardVovr});
+        if(j.cancelled)fail('超分已取消。');
+        const expected=source.name.slice(0,-4)+'_vovr2x.mp4';
+        if(result?.name!==expected||result.url!==destination.url(expected)||
+           !outputs.resolveFile(destination.key,expected))fail(fallback);
+        j.state=j.vovr.state='done';
+        j.url=j.vovr.url=result.url;
+        j.vovr.pct=100;
+        j.stage=j.vovr.stage='VOVR 2× 超分完成';
+      }catch(e){
+        j.state=j.vovr.state=j.cancelled?'cancelled':'error';
+        j.url=source.url;
+        j.vovr.url='';
+        j.vovr.error=j.cancelled?'超分已取消。':e?.code?fallback:e?.message||fallback;
+        j.stage=j.vovr.stage=j.vovr.error+' 输入视频已保留。';
+      }finally{
+        j.end=Date.now();
+        append(j,j.stage);
+      }
+    }
+    void finishVovr();
+    return j;
+  }
   async function execute(j,p,f,initialBudgets,snapshot,drop) {
     let task=null,sound=null,closeCheckpoint,complete=false;
     const engine=p.engine?nextNative:native;
@@ -916,6 +983,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       j.budgetLine=(j.check?'预检':'生成')+'预算 · '+vramLabel+label('vram')+reserveLabel(j.budgets)+' · 内存 '+label('ram');
       if(j.budgets.pin)j.budgetLine+=' · 锁页上限 '+j.budgets.pin+' GiB';
       append(j,j.budgetLine);
+      if(p.sampler==='unipc2_logsnr')append(j,'UniPC2 LogSNR · '+p.steps+' 步 · 视频偏移 7 · 音频偏移 3');
       if(p.windowJoin)append(j,'分窗衔接 · '+({joint:'逐步联合采样',warm:'先固定再联合',pin:'固定前窗'})[p.windowJoin]);
       if(j.expertChunk)append(j,'专家分块 · 请求 '+j.expertChunk+' 行');
       if(j.check){
@@ -1139,7 +1207,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     if(proc)proc.kill();
     return {ok:true};
   }
-  return {start,startDrop,status,resume,managePaths,manageRefs,secondStep,rtx,getJob:()=>job,busy,cancel,guard,
+  return {start,startDrop,status,resume,managePaths,manageRefs,secondStep,rtx,vovr,getJob:()=>job,busy,cancel,guard,
     transferSource:()=>paths.snapshot(true),
     servePreview:(req,res)=>preview.respond(req,res,job),
     shutdown(){receiving?.destroy();if(job?.state==='running')cancel(job.id)}};

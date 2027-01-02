@@ -22,13 +22,13 @@ test('capabilities follow the dedicated binary and supported reader list',()=>{
   assert.ok(info.ready&&!info.reason&&info.resume);
   assert.equal(info.maxSeconds,120);
   assert.equal(info.maxSingleSeconds,30);
-  assert.deepEqual(info.samplers,['euler','res_2s','dpmpp_2m','unipc']);
+  assert.deepEqual(info.samplers,['euler','res_2s','dpmpp_2m','unipc','unipc2_logsnr']);
   for(const role of ['i4c','i8','w4','gguf','exl2'])assert.ok(info.modelRoles.includes(role));
   for(const role of info.modelRoles)assert.equal(make({},{model:role}).model,role);
   assert.throws(()=>make({},{model:'qtip'}),/量化/);
   assert.throws(()=>make({engine:'legacy'}),/引擎/);
   assert.throws(()=>upstreamArgs(base,media),/引擎/);
-  for(const sampler of info.samplers)single(args({sampler}),'--sampler',sampler);
+  for(const sampler of info.samplers)single(args({sampler}),'--sampler',sampler==='unipc2_logsnr'?'unipc':sampler);
   for(const stepCache of info.stepCache)single(args({stepCache}),'--step-cache',stepCache);
   assert.throws(()=>make({sampler:'dpmpp_2s'}),/采样器/);
   assert.throws(()=>make({stepCache:'turbo'}),/缓存/);
@@ -121,12 +121,13 @@ test('window fitting, manual overlap and sampler pinning honor native limits',()
   assert.ok(!args({...manual,windowJoin:'warm'},{mode:'i2v'}).includes('--window-blend'));
   assert.equal(make({...auto,windowJoin:'joint'},{mode:'r2v'}).windowJoin,undefined);
   assert.throws(()=>make({...auto,windowJoin:'invalid'}),/分窗衔接/);
-  for(const sampler of ['unipc','res_2s','dpmpp_2m']){
+  for(const sampler of ['unipc','unipc2_logsnr','res_2s','dpmpp_2m']){
     const b=args({...manual,sampler});
     single(b,'--window-frames',49);
     single(b,'--window-overlap',12);
     single(b,'--window-blend','pin');
-    single(b,'--sampler',sampler);
+    single(b,'--sampler',sampler==='unipc2_logsnr'?'unipc':sampler);
+    assert.equal(b.includes('--knots'),sampler==='unipc2_logsnr');
   }
   assert.throws(()=>make(auto,{seconds:121}),/分窗/);
   assert.throws(()=>make({windowMode:'best'}),/分窗/);
@@ -163,4 +164,51 @@ test('resume only accepts a server-bound source and compatible settings',()=>{
   assert.throws(()=>make({resumeEnabled:true,stepCache:'reuse'}),/缓存/);
   assert.throws(()=>make({sampler:'res_2s',stepCache:'reuse+tea'}),/RES/);
   assert.doesNotThrow(()=>make({sampler:'res_2s',stepCache:'reuse'}));
+});
+
+test('UniPC2 LogSNR sends one unshifted grid and independent video/audio shifts to UniPC',()=>{
+  const sampler='unipc2_logsnr';
+  const a=args({sampler,knots:'1,0',shift:1,audioShift:1},{steps:8,audio:true});
+  single(a,'--sampler','unipc');
+  single(a,'--steps',8);
+  single(a,'--shift',7);
+  single(a,'--audio-shift',3);
+  single(a,'--audio','generate');
+  const grid=values(a,'--knots')[0].split(',').map(Number);
+  const expected=[1,0.9375,0.8588009773,0.7115006299,0.5,0.2884993701,0.1411990227,0.0625,0];
+  assert.equal(grid.length,expected.length);
+  grid.forEach((v,i)=>assert.ok(Math.abs(v-expected[i])<1e-9));
+  for(const original of ['unipc','euler','res_2s','dpmpp_2m']){
+    const previous=args({sampler:original});
+    single(previous,'--sampler',original);
+    for(const k of ['--knots','--shift','--audio-shift'])assert.ok(!previous.includes(k));
+  }
+  assert.throws(()=>make({sampler,resumeEnabled:true}),/UniPC/);
+  assert.throws(()=>make({sampler,resumeEnabled:true,resumeId:'f'.repeat(32)}),/UniPC/);
+  assert.equal(make({sampler,windowMode:'auto',windowJoin:'joint'}).windowJoin,undefined);
+  single(args({sampler,windowMode:'auto'}),'--window-blend','pin');
+});
+
+test('LogSNR grid respects 1–64 steps including the linear fallback and original step count',()=>{
+  const sampler='unipc2_logsnr';
+  for(let steps=1;steps<=64;steps++){
+    const a=args({sampler},{steps});
+    const all=values(a,'--knots');
+    assert.equal(all.length,1);
+    const grid=all[0].split(',').map(Number);
+    assert.equal(grid.length,steps+1);
+    assert.equal(grid[0],1);
+    assert.equal(grid.at(-1),0);
+    for(let i=1;i<grid.length;i++){
+      assert.ok(Math.fround(grid[i-1])>Math.fround(grid[i]));
+      assert.ok(Math.abs(grid[i]+grid[steps-i]-1)<1e-10);
+      if(steps>2&&i<steps){
+        const logit=Math.log(grid[i]/(1-grid[i]));
+        assert.ok(Math.abs(logit-Math.log(15)*(steps-2*i)/(steps-2))<1e-9);
+      }
+    }
+    single(a,'--steps',steps);
+    assert.ok(!a.includes('--window-blend'));
+  }
+  for(const steps of [0,65,2.5,NaN])assert.throws(()=>args({sampler},{steps}),/采样步数/);
 });

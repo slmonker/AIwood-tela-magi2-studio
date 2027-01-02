@@ -6,7 +6,10 @@ import {spawn} from 'node:child_process';
 import {pickLocal} from './library.mjs';
 
 const media=/\.(?:mp4|webm|png|jpe?g|webp|gif)$/i;
-const generated=new RegExp('^MAGI2_(?:'+modelRoles.join('|')+')_\\d+_[\\da-f]{6}(?:_refined)?(?:_rtx2x)?\\.mp4$','i');
+// The offline worker writes transient MP4s beneath the output root. Only
+// the verified, published result belongs in the player and history.
+const privateWork=/^\.aiwood-sr-/i;
+const generated=new RegExp('^MAGI2_(?:'+modelRoles.join('|')+')_\\d+_[\\da-f]{6}(?:_refined)?(?:_rtx2x)?(?:_vovr2x)?\\.mp4$','i');
 const same=(a,b)=>path.relative(a,b)==='';
 const fail=message=>{throw Error(message)};
 function fullPath(raw){
@@ -116,7 +119,7 @@ export function outputStore(root,{busy=()=>false,open=launchExplorer,pick=pickLo
   }
   function resolveFile(key,rel){
     const dir=roots.get(key);
-    if(!dir||!media.test(rel)||(key&&!generated.test(rel))||rel.split('/').some(part=>!part||part==='.'||part==='..'||/[:\\\x00-\x1f]/.test(part)))return null;
+    if(!dir||!media.test(rel)||(key&&!generated.test(rel))||rel.split('/').some(part=>!part||part==='.'||part==='..'||privateWork.test(part)||/[:\\\x00-\x1f]/.test(part)))return null;
     try{
       const real=fs.realpathSync.native(dir);
       const record=fs.realpathSync.native(path.join(dir,rel));
@@ -130,6 +133,7 @@ export function outputStore(root,{busy=()=>false,open=launchExplorer,pick=pickLo
       let entries;
       try{entries=await fs.promises.readdir(dir,{withFileTypes:true})}catch{return}
       for(const e of entries){
+        if(privateWork.test(e.name))continue;
         const sub=rel?rel+'/'+e.name:e.name;
         if(!dest.key&&e.isDirectory())await walk(path.join(dir,e.name),sub);
         else if(e.isFile()&&media.test(e.name)&&(!dest.key||generated.test(e.name))){

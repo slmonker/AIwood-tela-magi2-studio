@@ -96,6 +96,21 @@ details{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}summar
 #rtxStart,#rtxCompare button[aria-pressed=true]{color:#ffb794;border-color:#614439;background:#2a211f;font-weight:600}
 #rtxStart:hover:enabled,#rtxCompare button:hover:enabled{background:#3a2923;border-color:var(--orange)}
 #history button[aria-pressed=true]{color:var(--orange);background:#2a211f}
+#vovrBox{margin-top:12px;padding:13px 14px;border:1px solid var(--line);border-radius:11px;background:var(--field);font-size:13px}
+.vovrTitle,.vovrMeta,#vovrCompare{flex-wrap:wrap;gap:8px}
+.vovrMeta,#vovrCompare,#vovrStart,.vovrMeta strong{display:flex;align-items:center}
+.vovrMeta{min-width:0;gap:7px 12px}
+.vovrMeta strong{font-size:14px;font-weight:620;gap:7px}
+.vovrMeta strong span{font:600 12px/1.3 Consolas,monospace;color:var(--good);padding:1px 5px;border-radius:5px;border:1px solid #305047;background:#172825}
+#vovrSize{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+#vovrBox button{font-size:13px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+#vovrStart{gap:7px;font-weight:650;background:var(--orange);color:#21140e;border-color:var(--orange)}
+#vovrStart:hover:enabled{background:#ffa37c;border-color:#ffa37c}
+#vovrStop{color:#ffad98}
+#vovrCompare button[aria-pressed=true]{color:#ffb794;border-color:#614439;background:#2a211f;font-weight:600}
+#vovrCompare button:hover:enabled,#vovrStop:hover:enabled{border-color:var(--orange);background:#3a2923}
+#vovrNote{margin:7px 0 0;line-height:1.65;overflow-wrap:anywhere}
+@media(max-width:560px){.vovrMeta{align-items:flex-start;flex-direction:column;gap:4px}#vovrBox button{padding:7px 9px}}
 #outputFolder{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;font-size:13px;min-width:0}
 #outputFolder .row,.outputActions{flex-wrap:wrap;gap:8px}
 #openOutput{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:#ffb794;border:1px solid #614439;background:#2a211f}
@@ -250,6 +265,9 @@ details[open] #reserveSummary{display:none}
 #fitqOptions,#upstreamOptions{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:11px;background:#141519}
 #upstreamOptions .grid{margin-top:13px;grid-template-columns:repeat(2,minmax(0,1fr))}
 #upstreamOptions>.grid:first-child{margin-top:0}
+#logSnrAdvice{margin-top:8px;gap:4px 12px;flex-wrap:wrap;line-height:1.55}
+#logSnrHint{color:var(--good);flex:1 1 210px}
+#applyLogSnrSteps{white-space:nowrap;padding-block:2px;font-weight:600}
 #engineIssue,#fitqOptions p,#upstreamOptions p,#modelHint{margin-top:7px;line-height:1.6;overflow-wrap:anywhere}
 #upstreamOptions input[type=checkbox]{width:16px;height:16px;flex-shrink:0;margin:0}
 #resumeToggle{align-self:end;height:42px;cursor:pointer;gap:7px}

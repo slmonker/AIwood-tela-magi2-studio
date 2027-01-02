@@ -3,6 +3,8 @@ import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 const root=path.dirname(fileURLToPath(import.meta.url));
+if(!fs.existsSync(path.join(root,'config.json')))
+ fs.copyFileSync(path.join(root,'config.default.json'),path.join(root,'config.json'),fs.constants.COPYFILE_EXCL);
 const config=JSON.parse(fs.readFileSync(path.join(root,'config.json'),'utf8'));
 delete process.env.TELA_UI_PORT;
 delete process.env.TELA_PORT;
@@ -18,6 +20,8 @@ if(occupied){
  if(!['TELA-MAGI2-RTX','TELA-MAGI2-5090D'].includes(occupied.edition)||occupied.root!==root){console.error('端口被其他程序占用，未操作该程序。');process.exit(1)}
  spawn('explorer.exe',[url],{windowsHide:true,stdio:'ignore'}).unref();
 }else{
+ const {restore}=await import('./ui/update-files.mjs');
+ restore(root);
  process.argv.push('--open');
  await import('./ui/server.mjs');
 }

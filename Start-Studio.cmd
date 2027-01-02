@@ -2,6 +2,14 @@
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
 title TELA Studio - MAGI-2
+if not exist "%CD%\cache\tmp" mkdir "%CD%\cache\tmp"
+if not exist "%CD%\cache\tmp" exit /b 1
+set "TEMP=%CD%\cache\tmp"
+set "TMP=%TEMP%"
+set "TMPDIR=%TEMP%"
+set "PYTHONDONTWRITEBYTECODE=1"
+set "NODE_COMPILE_CACHE=%CD%\cache\node"
+set "CUDA_CACHE_PATH=%CD%\cache\cuda"
 set "TELA_NODE="
 for %%N in ("node.exe" "bin\node.exe" "node\node.exe" "nodejs\node.exe" "runtime\node.exe" "runtime\node\node.exe" "runtime\nodejs\node.exe") do if not defined TELA_NODE if exist "%%~fN" (
   "%%~fN" -e "process.exit(Number(process.versions.node.split('.')[0])>=18?0:1)" >nul 2>&1

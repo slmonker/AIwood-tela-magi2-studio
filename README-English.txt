@@ -1,8 +1,10 @@
 AIwood · Tela MAGI-2 Studio  |  Windows x64
 
+The main engine uses Tela v0.6.4 with a smaller sampling workspace. For Euler text-to-video, choose a window continuity mode. See README.en.md for timed prompts.
+
 Extract all files and run Start-Studio.cmd. See README.en.md for setup and licenses. Supply your own model weights and runtime dependencies.
 
-2027.01.02  ·  Windows standard edition
+2027.01.02 R4  ·  Windows standard edition
 
 Open Sampling and memory and choose Expert chunk. Auto keeps the original policy. For a manual limit, choose 1024, 2048, 4096 or 8192 rows per expert batch. Try 2048 first. Larger batches can improve speed but require more workspace. Check the log for the requested and actual sizes. Memory pressure or a short input can reduce the batch size. This setting is unavailable for FITQ.
 

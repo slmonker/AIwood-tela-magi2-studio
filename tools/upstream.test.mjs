@@ -111,7 +111,16 @@ test('window fitting, manual overlap and sampler pinning honor native limits',()
   const a=args(auto,{seconds:120,fps:25});
   single(a,'--frames',3000);
   single(a,'--window-frames',0);
-  assert.ok(!a.includes('--window-blend'));
+  single(a,'--window-blend','average');
+  single(args({...manual,windowJoin:'joint'}),'--window-blend','average');
+  single(args({...manual,windowJoin:'warm'},{steps:16}),'--window-blend','warmup:8:17');
+  single(args({...manual,windowJoin:'warm'},{steps:1}),'--window-blend','pin');
+  single(args({...manual,windowJoin:'pin'}),'--window-blend','pin');
+  assert.ok(!args({...auto,windowJoin:'legacy'}).includes('--window-blend'));
+  assert.ok(!args({windowMode:'off',windowJoin:'warm'}).includes('--window-blend'));
+  assert.ok(!args({...manual,windowJoin:'warm'},{mode:'i2v'}).includes('--window-blend'));
+  assert.equal(make({...auto,windowJoin:'joint'},{mode:'r2v'}).windowJoin,undefined);
+  assert.throws(()=>make({...auto,windowJoin:'invalid'}),/分窗衔接/);
   for(const sampler of ['unipc','res_2s','dpmpp_2m']){
     const b=args({...manual,sampler});
     single(b,'--window-frames',49);

@@ -1,0 +1,2643 @@
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -241,6 +241,7 @@
+   src/core/os/mem.cpp
+   src/core/os/nvml.cpp
+   src/core/perf.cpp
++  src/core/host_format.cpp
+   src/core/safetensors.cpp
+   src/core/spill_file.cpp
+   src/core/tier_plan.cpp
+@@ -841,7 +842,7 @@
+ tela_apply_warnings(tela_engine_core)
+ 
+ add_library(tela_engine_deps INTERFACE)
+-target_link_libraries(tela_engine_deps INTERFACE tela_h3_pipeline tela_qwen35 tela_seedvr2 tela_relayvsr tela_ideogram4 tela_magi2 tela_engine_util)
++target_link_libraries(tela_engine_deps INTERFACE tela_qwen35 tela_qwen3vl tela_magi2 tela_engine_util)
+ 
+ add_library(tela_engine STATIC $<TARGET_OBJECTS:tela_engine_core_obj> src/engine/registry.cpp src/engine/c_api.cpp)
+ target_link_libraries(tela_engine PUBLIC tela_engine_deps)
+@@ -909,7 +910,6 @@
+   apps/tela/main.cpp
+   apps/tela/render.cpp
+   apps/tela/quantize.cpp
+-  apps/tela/refmod.cpp
+ )
+ set_target_properties(tela-cli PROPERTIES OUTPUT_NAME tela)
+ target_link_libraries(tela-cli PRIVATE tela_cli_support)
+diff --git a/native/apps/tela/cli.h b/native/apps/tela/cli.h
+--- a/native/apps/tela/cli.h
++++ b/native/apps/tela/cli.h
+@@ -18,7 +18,7 @@
+ 
+ inline std::string usage_text() {
+   return
+-      "usage: tela render [-i|--input <path>] [--ref <path>[:<size>|:match|:max][:w<range>][:prompt] ...] [--refmod <name|path>[:strength[:copies]] ...] [--shots <@storyboard.json>]\n"
++      "usage: tela render [-i|--input <path>] [--ref <path>[:<size>|:match|:max][:w<range>][:prompt] ...] [--shots <@storyboard.json>]\n"
+       "                   [--first-frame <path>] [--last-frame <path>] [--extend <path>[:<frames>][:at=<idx>][:head|:tail][:no-audio][:soft] ...] --prompt <text|@file> [--prompt-neg <text|@file>]\n"
+       "                   [--size <0.92mp|WxH> | --width <w> --height <h>] [--frames <n>] [--seed <n|-1>]\n"
+       "                   [--sampler <lcm|euler|piflow|res_multistep|res_2s|er_sde|euler_ancestral|dpmpp_2m|dpmpp_2m_sde|dpmpp_3m_sde|unipc>] [--steps <n>] [--knots <csv>] [--cfg <float>] [--shift <vid/aud>]\n"
+@@ -36,7 +36,6 @@
+       "                   [-o out.mp4|out.png|folder/] [--name <template>] [--metadata embed|sidecar|none] [--from <file.png|json|mp4|safetensors>] [--offline]\n"
+       "       tela render --request request.safetensors -o latent.safetensors [--quant <part>=<type> ...] [--key value ...]\n"
+       "       tela decode <seg1.safetensors> [<seg2.safetensors>[:overlap=<N|auto>] ...] -o <out.mp4|out.png|out.safetensors> [--overlap <auto|N>] [--crf <0..51>] [--pix-fmt yuv420p|yuv444p] [--video-codec libx264|h264_nvenc|auto] [--video-preset <preset>] [--models <dir>] [--device <n>] [--vram-budget <spec>] [--ram-budget <spec>] [--spill-dir <dir>] [--quant vae-video-dec=<type>]\n"
+-      "       tela refmod --ref <path>[:<size>|:match|:max] ... -o <name|path> [--checkpoint <path>] [--family <name>] [--name <label>] [--mask <path>] [--concept <type>] [--description <text>] [--retention <0..1|preset>] [--dtype f32|f16|bf16] [--models <dir>] [--device <n>]\n"
+       "       tela serve [--models <dir>] [--checkpoint <file> | --preset <file>] [--port 8765 | --listen 127.0.0.1:8765] [--api-key <key> | --api-key-file <path>] [--start-free] [--idle-unload-seconds <n>] [--crf <0..51>] [--pix-fmt yuv420p|yuv444p] [--video-codec libx264|h264_nvenc|auto] [--video-preset <preset>] [--key value ...]\n"
+       "       tela doctor [--json] [--device <n>] [--models <dir>]\n"
+       "       tela quantize --in <checkpoint> -o <out.safetensors> [--format int4|nvfp4] [--act-scales <file>] [--hessians <dir>] [--hadamard none|16] [--av-lambda <f>] [--keep-int8-blocks <csv>] [--lora ...] [--models <dir>] [--device <n>]\n"
+@@ -54,14 +53,12 @@
+       "       :w<n>, :w<a>-<b>, or :w<a>,<b> scopes an image/video ref to 0-based windows\n"
+       "       :prompt keeps a ref in the prompt encoder only, skipping VAE latents\n"
+       "       --ref-tokens full|codec[:drop]|pcrg[:drop[:sigma]] [--ref-mask <path|off>] [--ref-vlm-drop on|off] [--ref-cache off|auto|dna|dna:<steps>]\n"
+-      "       --refmod <name|path>[:strength[:copies]] (bare names search model roots; writes go to $TELA_MODELS/refmods/)\n"
+       "vram:  --vram-budget <auto|3gb|4gb|6gb|8gb|12gb|16gb|24gb|<MiB>mb|<GiB>gb> [--ram-budget <auto|<GiB>gb|<MiB>mb>] [--spill-dir <dir>] [--gpu-limit <10..100[%]|off|auto>] [--qkv-chunk <auto|off|N>] [--preload-codecs on|off]\n"
+-      "       [--refiner-residency auto|host] (H3 only, host uses about 1.5 GiB of system RAM)\n"
+       "       [--window-frames <0|n>] [--window-overlap <0|n>] [--window-rope local|global] [--window-blend auto|average|pin[:carry]|warmup[:steps[:carry]]] [--prefix-noise-aug <0..0.5>]\n"
+       "output: omit -o (or pass a folder) to auto-name inside $TELA_OUTPUT_DIR (default: ~/tela-output/) using --name / $TELA_OUTPUT_NAME; never overwrites unless TELA_OVERWRITE=1\n"
+       "speed: --spark [on|off] enables sparse attention; --spectral [off|on|speed] runs coarse-to-fine DCT diffusion (default off; on keeps refs full-res, speed also shrinks dense refs on coarse steps)\n"
+       "       --step-cache <off|reuse|tea|taylor|reuse+tea|reuse+taylor|liteca> caches multi-step DiT work, default off; liteca accelerates >=10-step deterministic ODE schedules (e.g. --sampler euler) with zero extra knobs\n"
+-      "hud:   --preview <auto|on|off|linear|vae|path>[:fps=<N>] (default auto: live HUD on TTY; uses family preview VAE when available or linear/progress fallback)\n"
++      "hud:   --preview off (MAGI-2 Studio handles sampling previews)\n"
+       "       --preview-scale <0.5..4> (default 1: scale live preview and final Kitty image)\n"
+       "       --preview-out <path.mp4> (write the animated sampling preview to a file; independent of the HUD and works with --preview off)\n"
+       "stop:  --stop-after-step <k> with -o <path.safetensors> saves step-k video/audio x0; --stop-preview <path.mp4> also decodes that x0 into a confirm-pass preview; --resume <path.safetensors> / --resume-dir <dir> save and restore bit-exact step checkpoints\n"
+@@ -161,7 +158,6 @@
+ int run(const std::vector<std::string>& args);
+ }
+ namespace quantize { int run(const std::vector<std::string>& args); }
+-namespace refmod { int run(const std::vector<std::string>& args); }
+ namespace http { int run(const std::vector<std::string>& args); }
+ namespace pull { int run(const std::vector<std::string>& args); }
+ 
+diff --git a/native/apps/tela/main.cpp b/native/apps/tela/main.cpp
+--- a/native/apps/tela/main.cpp
++++ b/native/apps/tela/main.cpp
+@@ -5,6 +5,7 @@
+ #include "tela/engine.h"
+ #include "tela/version.h"
+ #include "preview.h"
++#include "studio_encode.h"
+ 
+ #include <cstdio>
+ #include <cstdlib>
+@@ -15,18 +16,6 @@
+ int main(int argc, char** argv) {
+   tela::os::init_console_utf8();
+   tela::cli::install_cli_signal_handlers();
+-  if (tela::os::env_var("TELA_RAM_BUDGET").empty()) {
+-    if (const std::string legacy = tela::os::env_var("H3_HOST_RAM_MB"); !legacy.empty()) {
+-      char* end = nullptr;
+-      const long long mb = std::strtoll(legacy.c_str(), &end, 10);
+-      if (end != legacy.c_str() && *end == '\0' && mb > 0)
+-        tela::os::set_env("TELA_RAM_BUDGET", (std::to_string(mb) + "mb").c_str());
+-    }
+-  }
+-  if (tela::os::env_var("TELA_HOST_PIN_LIMIT_MB").empty()) {
+-    if (const std::string legacy = tela::os::env_var("H3_HOST_PIN_LIMIT_MB"); !legacy.empty())
+-      tela::os::set_env("TELA_HOST_PIN_LIMIT_MB", legacy.c_str());
+-  }
+   try {
+     const std::vector<std::string> args = tela::os::command_line_args(argc, argv);
+     std::size_t cmd_i = 1;
+@@ -41,8 +30,12 @@
+       break;
+     }
+     if (cmd_i >= args.size())
+-      tela::cli::usage("the command is `render`, `decode`, `refmod`, `serve`, `doctor`, `quantize`, or `pull`");
++      tela::cli::usage("the command is `render`, `decode`, `serve`, `doctor`, `quantize`, or `pull`");
+     const std::string& cmd = args[cmd_i];
++    if (cmd == "studio-encode") {
++      tela::fetch::set_offline(true);
++      return tela::cli::studio_encode(std::span<const std::string>(args).subspan(cmd_i+1));
++    }
+     if (cmd == "--version" || cmd == "-V" || cmd == "version") {
+       std::printf("sfumato tela %s (abi v%u)\n", TELA_VERSION, tela_abi_version());
+       return 0;
+@@ -54,12 +47,11 @@
+     const std::vector<std::string> rest(args.begin() + static_cast<std::ptrdiff_t>(cmd_i + 1), args.end());
+     if (cmd == "render") return tela::cli::render::run(rest);
+     if (cmd == "decode") return tela::cli::decode::run(rest);
+-    if (cmd == "refmod") return tela::cli::refmod::run(rest);
+     if (cmd == "serve") return tela::cli::http::run(rest);
+     if (cmd == "doctor") return tela::cli::doctor::run(rest);
+     if (cmd == "quantize") return tela::cli::quantize::run(rest);
+     if (cmd == "pull") return tela::cli::pull::run(rest);
+-    tela::cli::usage("the command is `render`, `decode`, `refmod`, `serve`, `doctor`, `quantize`, or `pull`");
++    tela::cli::usage("the command is `render`, `decode`, `serve`, `doctor`, `quantize`, or `pull`");
+   } catch (const std::exception& error) {
+     std::fprintf(stderr, "tela: %s\n", error.what());
+     return 1;
+diff --git a/native/apps/tela/render.cpp b/native/apps/tela/render.cpp
+--- a/native/apps/tela/render.cpp
++++ b/native/apps/tela/render.cpp
+@@ -658,18 +658,6 @@
+   std::vector<std::string> base_cli_options = cli.spec.options;
+   apply_bare_audio_default(base_cli_options, cli.spec.has_bare_audio_flag, pre_probed ? &pre_probed->spec : nullptr);
+   check_audio_ref_mode(cli.refs.audios.size(), base_cli_options);
+-  const bool target_is_h3 =
+-      !pre_target.standalone_upscaler &&
+-      (!pre_probed || (pre_probed->family && std::string_view(pre_probed->family->name) == "h3"));
+-  if (target_is_h3) {
+-    const float eff_cfg = cli.spec.cfg > 0.0f ? cli.spec.cfg : pre_target.parsed.cfg_scale;
+-    const std::string_view eff_prompt_neg = !cli.spec.prompt_neg.empty()
+-                                                ? std::string_view(cli.spec.prompt_neg)
+-                                                : std::string_view(pre_target.parsed.prompt_neg);
+-    if (eff_cfg > 1.0f && parse::trim(eff_prompt_neg).empty())
+-      throw engine::ValidationError("cfg: --cfg > 1.0 requires a non-empty --prompt-neg (negative prompt)",
+-                                    "prompt-neg");
+-  }
+ 
+   const bool is_batch = !cli.batch_guides.empty();
+   const std::size_t run_count = is_batch ? cli.batch_guides.size() : 1;
+diff --git a/native/apps/tela/studio_encode.h b/native/apps/tela/studio_encode.h
+new file mode 100644
+--- /dev/null
++++ b/native/apps/tela/studio_encode.h
+@@ -0,0 +1,67 @@
++#pragma once
++
++// Studio's optional FITQ engine consumes the same Qwen features as MAGI-2.
++// This process exits before the independent FITQ model loads.
++#include "core/os.h"
++#include "core/parse.h"
++#include "core/safetensors.h"
++#include "models/magi2/prompt.h"
++#include "models/qwen35/qwen35.h"
++
++#include <algorithm>
++#include <array>
++#include <charconv>
++#include <cstdint>
++#include <filesystem>
++#include <stdexcept>
++
++namespace tela::cli {
++inline int studio_encode(std::span<const std::string> argv) {
++  namespace m = tela::models::magi2;
++  if (argv.size() != 5) throw std::runtime_error("studio-encode requires encoder tokenizer prompt destination budget_mib");
++  const auto weights = parse::path_from_utf8(argv[0]);
++  const auto tokenizer = parse::path_from_utf8(argv[1]);
++  const auto prompt_path = parse::path_from_utf8(argv[2]);
++  const auto dest = parse::path_from_utf8(argv[3]);
++  int limit = 0;
++  const char* last = argv[4].data() + argv[4].size();
++  const auto parsed = std::from_chars(argv[4].data(), last, limit);
++  if (parsed.ec != std::errc{} || parsed.ptr != last || limit < 1 || limit > 1000000)
++    throw std::runtime_error("studio-encode invalid GPU budget");
++  if (!dest.is_absolute() || dest.extension() != ".safetensors" || std::filesystem::exists(dest))
++    throw std::runtime_error("studio-encode expected a new local tensor output");
++  const std::string raw = os::read_file_bounded(prompt_path, 65536, "Studio prompt");
++  if (raw.empty()) throw std::runtime_error("studio-encode: empty prompt");
++  if (cudaSetDevice(0) != cudaSuccess) throw std::runtime_error("studio-encode: selected device unavailable");
++  qwen35::OpenOptions opts{};
++  opts.device = 0;
++  opts.vram_budget_bytes = static_cast<std::size_t>(limit) << 20;
++  auto enc = qwen35::Encoder::open(weights, tokenizer, opts);
++  if (!enc->tokenizer()) throw std::runtime_error("studio-encode requires a Qwen3.5 tokenizer");
++  const auto tok = m::tokenize_prompt(*enc->tokenizer(), m::format_text(raw));
++  const std::array<int,1> layer{std::min(m::k_qwen35_feature_layer, enc->default_feature_layer())};
++  qwen35::EncodeRequest request{};
++  request.ids = tok.ids;
++  request.tap_layers = layer;
++  request.apply_final_norm = false;
++  struct Stream {
++    cudaStream_t handle = nullptr;
++    ~Stream() { if (handle) (void)cudaStreamDestroy(handle); }
++  } stream;
++  if (cudaStreamCreateWithFlags(&stream.handle, cudaStreamNonBlocking) != cudaSuccess)
++    throw std::runtime_error("studio-encode failed to create CUDA stream");
++  const auto result = enc->encode(request,stream.handle);
++  if (result.taps.size() != 1 || result.hidden != m::k_qwen35_feature_dim || result.tokens <= 0 ||
++      tok.prompt_start >= static_cast<std::size_t>(result.tokens) ||
++      result.taps[0].size() != static_cast<std::size_t>(result.tokens)*result.hidden)
++    throw std::runtime_error("studio-encode incompatible Qwen feature shape");
++  const auto offset = tok.prompt_start * result.hidden;
++  TensorView text{.dtype=Dtype::bf16,
++                  .shape={result.tokens-static_cast<std::int64_t>(tok.prompt_start),result.hidden},
++                  .data=reinterpret_cast<const std::byte*>(result.taps[0].data()+offset),
++                  .bytes=(result.taps[0].size()-offset)*sizeof(__nv_bfloat16)};
++  const std::array<std::pair<std::string,TensorView>,1> tensors{{{"text",text}}};
++  write_safetensors(dest, tensors, {});
++  return 0;
++}
++} // namespace tela::cli
+diff --git a/native/src/core/capacity.cpp b/native/src/core/capacity.cpp
+--- a/native/src/core/capacity.cpp
++++ b/native/src/core/capacity.cpp
+@@ -1,4 +1,5 @@
+ #include "core/capacity.h"
++#include "core/studio_floor.h"
+ 
+ #include "core/check.h"
+ #include "core/checked.h"
+@@ -189,7 +190,9 @@
+   auto& ledger = memory_ledger();
+   const Resource target{ResourceKind::device, device}, proc{ResourceKind::process, device};
+   const std::optional<DeviceSample> sample = refresh_device_pair(ledger, device);
+-  const Account dev_acc = ledger.inspect(target)->account, proc_acc = ledger.inspect(proc)->account;
++  Account dev_acc = ledger.inspect(target)->account;
++  const Account proc_acc = ledger.inspect(proc)->account;
++  dev_acc.floor_bytes = vram::studio_floor(dev_acc.floor_bytes);
+   return usable_device_vram_bytes(DeviceUsableInput{
+       .device_account = dev_acc,
+       .process_account = proc_acc,
+@@ -303,7 +306,7 @@
+   if (dev < 0) return k_min_safety_bytes;
+   const auto info = cuda::try_device_vram_info(dev);
+   if (!info.has_value()) return k_min_safety_bytes;
+-  return steady_floor_bytes(cuda::is_wddm_device(dev), info->total_bytes);
++  return studio_floor(steady_floor_bytes(cuda::is_wddm_device(dev), info->total_bytes));
+ }
+ 
+ std::size_t usable_bytes(int device, std::size_t owned_bytes, std::size_t cap_bytes, std::size_t fixed_bytes) {
+diff --git a/native/src/core/host_format.cpp b/native/src/core/host_format.cpp
+new file mode 100644
+--- /dev/null
++++ b/native/src/core/host_format.cpp
+@@ -0,0 +1,30 @@
++#include "core/host_format.h"
++
++#include <format>
++
++namespace tela {
++std::string host_format(std::string_view fmt, int a0) {
++  return std::vformat(fmt, std::make_format_args(a0));
++}
++std::string host_format(std::string_view fmt, float a0) {
++  return std::vformat(fmt, std::make_format_args(a0));
++}
++std::string host_format(std::string_view fmt, double a0, double a1) {
++  return std::vformat(fmt, std::make_format_args(a0, a1));
++}
++std::string host_format(std::string_view fmt, int a0, int a1, double a2, double a3) {
++  return std::vformat(fmt, std::make_format_args(a0, a1, a2, a3));
++}
++std::string host_format(std::string_view fmt, std::string_view a0, std::string_view a1) {
++  return std::vformat(fmt, std::make_format_args(a0, a1));
++}
++std::string host_format(std::string_view fmt, std::string_view a0, std::string_view a1, std::string_view a2, std::string_view a3, int a4, int a5) {
++  return std::vformat(fmt, std::make_format_args(a0, a1, a2, a3, a4, a5));
++}
++std::string host_format(std::string_view fmt, std::string_view a0, float a1, std::uint64_t a2) {
++  return std::vformat(fmt, std::make_format_args(a0, a1, a2));
++}
++std::string host_format(std::string_view fmt, int a0, int a1, int a2, float a3, float a4, int a5, float a6, int a7, int a8, float a9) {
++  return std::vformat(fmt, std::make_format_args(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
++}
++}
+diff --git a/native/src/core/host_format.h b/native/src/core/host_format.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/core/host_format.h
+@@ -0,0 +1,16 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++#include <string_view>
++
++namespace tela {
++std::string host_format(std::string_view fmt, int a0);
++std::string host_format(std::string_view fmt, float a0);
++std::string host_format(std::string_view fmt, double a0, double a1);
++std::string host_format(std::string_view fmt, int a0, int a1, double a2, double a3);
++std::string host_format(std::string_view fmt, std::string_view a0, std::string_view a1);
++std::string host_format(std::string_view fmt, std::string_view a0, std::string_view a1, std::string_view a2, std::string_view a3, int a4, int a5);
++std::string host_format(std::string_view fmt, std::string_view a0, float a1, std::uint64_t a2);
++std::string host_format(std::string_view fmt, int a0, int a1, int a2, float a3, float a4, int a5, float a6, int a7, int a8, float a9);
++}
+diff --git a/native/src/core/os/dual_io.inc b/native/src/core/os/dual_io.inc
+new file mode 100644
+--- /dev/null
++++ b/native/src/core/os/dual_io.inc
+@@ -0,0 +1,152 @@
++// Included in core/os/fs.cpp, Windows only, inside tela::os. No MappedFile ABI changes.
++// One 2 MiB range per N ranges is read from a verified secondary file.
++// The source remains a complete checkpoint, including the tail of the final stripe.
++struct DualStripe {
++  static constexpr size_t chunk = 2ull << 20;
++  struct Handle {
++    HANDLE value = INVALID_HANDLE_VALUE;
++    Handle() = default;
++    Handle(const Handle&) = delete;
++    Handle& operator=(const Handle&) = delete;
++    ~Handle(){ if (value != INVALID_HANDLE_VALUE && value) CloseHandle(value); }
++    bool ok() const {return value!=nullptr && value!=INVALID_HANDLE_VALUE;}
++  };
++  Handle aux, plain;
++  size_t period = 0, end = 0;
++  std::atomic<bool> bad{false};
++  struct Stats {
++    std::atomic<size_t> main{0}, second{0}, count{0}, failed{0};
++    void log() const noexcept {
++      std::fprintf(stderr,"[magi2.dual] files=%llu primary_mib=%llu secondary_mib=%llu fallback=%llu\n",
++        (unsigned long long)count.load(),(unsigned long long)(main.load()>>20),
++        (unsigned long long)(second.load()>>20),(unsigned long long)failed.load());
++      std::fflush(stderr);
++    }
++    ~Stats(){if(count.load())log();}
++  };
++  static Stats& stats(){ static Stats s; return s; }
++  static bool matches(HANDLE file, const uint64_t* p) {
++    BY_HANDLE_FILE_INFORMATION i{};
++    if(!GetFileInformationByHandle(file,&i) || GetFileType(file)!=FILE_TYPE_DISK ||
++        (i.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) return false;
++    const auto pair=[](DWORD high,DWORD low){return (uint64_t(high)<<32)|low;};
++    return i.dwVolumeSerialNumber==p[0] && pair(i.nFileIndexHigh,i.nFileIndexLow)==p[1] &&
++           pair(i.nFileSizeHigh,i.nFileSizeLow)==p[2] && pair(i.ftLastWriteTime.dwHighDateTime,i.ftLastWriteTime.dwLowDateTime)==p[3];
++  }
++  static bool supported(const fs::path& root, const fs::path& path, size_t length) {
++    if(!root.is_absolute() || root.root_name().native().size()!=2 ||
++       root.native()[0]<L'A' || root.native()[0]>L'Z' || root.native()[1]!=L':')return false;
++    const auto name=path.filename().wstring();
++    if(name.empty() || name.find_first_of(L":/\\")!=std::wstring::npos)return false;
++    auto ext=path.extension().wstring();
++    for(auto& c:ext)if(c>=L'A' && c<=L'Z')c+=L'a'-L'A';
++    const auto rel=root.relative_path();
++    if(rel==fs::path(L"TELA-MAGI2-Cache/v1/w4") || rel==fs::path(L"TELA-MAGI2-Cache/v1/i8"))
++      return length>(4ull<<30) && name.starts_with(L"model-") && ext==L".safetensors";
++    if(rel.parent_path().parent_path()!=fs::path(L"TELA-MAGI2-Cache/v2"))return false;
++    const auto key=rel.filename().wstring();
++    if(key.size()!=16 || key.find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)return false;
++    const auto role=rel.parent_path().filename().wstring();
++    if(role==L"gguf")return ext==L".gguf";
++    if(ext!=L".safetensors")return false;
++    for(auto candidate:{L"w4",L"i8",L"i4c",L"w3",L"qtip2",L"qmix",L"e8p2",L"exl2",L"exl3",
++                        L"exl4",L"exlm",L"fp8",L"nvfp4",L"bf16"})
++      if(role==candidate)return true;
++    return false;
++  }
++  static std::unique_ptr<DualStripe> open(const fs::path& path,HANDLE file,size_t length) noexcept {
++    try {
++      if(length<(32ull<<20)) return {};
++      wchar_t dir[128]{};
++      const DWORD n=GetEnvironmentVariableW(L"TELA_MAGI2_STRIPES",dir,128);
++      if(n==0 || n>=128) return {};
++      const fs::path root(dir);
++      if(!supported(root,path,length))return {};
++      const auto name=path.filename().wstring();
++      const auto marker=root/(name+L".ready");
++      Handle meta;
++      meta.value=CreateFileW(marker.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
++      DWORD got=0;
++      uint64_t m[14]{};
++      BY_HANDLE_FILE_INFORMATION tag{};
++      if(!meta.ok() || !GetFileInformationByHandle(meta.value,&tag) ||
++         (tag.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
++         tag.nFileSizeHigh || tag.nFileSizeLow!=sizeof(m) ||
++         !ReadFile(meta.value,m,sizeof(m),&got,nullptr) || got!=sizeof(m) ||
++         m[0]!=0x3153454c49544f46ull ||
++         !(m[1]==2 || m[1]==3 || m[1]==4 || m[1]==6 || m[1]==8 || m[1]==10 || m[1]==12) || !matches(file,m+2) ||
++         m[4]!=length || m[8]!=length/(chunk*m[1])*chunk || m[6]==m[2])return {};
++      auto t = std::make_unique<DualStripe>();
++      const auto stripe=root/(name+L".stripe");
++      t->aux.value=CreateFileW(stripe.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
++              FILE_FLAG_OVERLAPPED|FILE_FLAG_NO_BUFFERING|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
++      if(!t->aux.ok() || !matches(t->aux.value,m+6))return {};
++      t->plain.value=ReOpenFile(t->aux.value,GENERIC_READ,FILE_SHARE_READ,FILE_FLAG_OVERLAPPED|FILE_FLAG_SEQUENTIAL_SCAN);
++      if(!t->plain.ok())return {};
++      t->period=chunk*m[1]; t->end=m[8]*m[1];
++      const auto cnt=stats().count.fetch_add(1)+1;
++      if(cnt==1)stats().log();
++      return t;
++    } catch(...) {return {};}
++  }
++  // OVERLAPPED requests point into the caller's original pinned or pageable buffer.
++  // Drain every request (including after a short read) before returning or re-reading from F.
++  struct Batch {
++    static constexpr unsigned capacity=16;
++    struct Request {
++      Handle event;
++      OVERLAPPED ov{};
++      HANDLE source=nullptr;
++      DWORD size=0;
++    } req[capacity];
++    bool read(HANDLE primary,HANDLE secondary,size_t start,void* ptr,size_t bytes,size_t period,size_t end,size_t& second) noexcept {
++      auto* dst=static_cast<std::byte*>(ptr);
++      size_t left=bytes;
++      while(left){
++        unsigned pending=0;
++        bool success=true;
++        while(pending<capacity && left){
++          auto& r=req[pending];
++          if(!r.event.ok())r.event.value=CreateEventW(nullptr, TRUE, FALSE, nullptr);
++          if(!r.event.ok() || !ResetEvent(r.event.value)){success=false;break;}
++          const size_t delta=start%period;
++          const bool use_aux=start<end && delta<chunk;
++          const size_t pos=use_aux?(start/period)*chunk+delta:start;
++          const size_t limit=start>=end?chunk:(use_aux?chunk-delta:period-delta);
++          const DWORD len=static_cast<DWORD>(std::min({left,limit,chunk}));
++          r.ov={};
++          r.ov.hEvent=r.event.value;
++          r.ov.Offset=static_cast<DWORD>(pos);
++          r.ov.OffsetHigh=static_cast<DWORD>(pos>>32);
++          r.source=use_aux?secondary:primary;
++          r.size=len;
++          if(!ReadFile(r.source,dst,len,nullptr,&r.ov) && GetLastError()!=ERROR_IO_PENDING){success=false;break;}
++          ++pending;
++          if(use_aux)second+=len;
++          left-=len; start+=len; dst+=len;
++        }
++        for(unsigned i=0;i<pending;++i){
++          auto& r=req[i];
++          DWORD got=0;
++          if(!GetOverlappedResult(r.source,&r.ov,&got,TRUE) || got!=r.size) success=false;
++        }
++        if(!success)return false;
++      }
++      return true;
++    }
++  };
++  bool read(HANDLE primary,size_t start,void* dst,size_t bytes,bool direct) noexcept {
++    if(bad.load() || start>=end || bytes<(256ull<<10))return false;
++    thread_local Batch batch;
++    size_t second=0;
++    if(!batch.read(primary,direct?aux.value:plain.value,start,dst,bytes,period,end,second)){
++      if(!bad.exchange(true)){stats().failed.fetch_add(1);stats().log();}
++      return false;
++    }
++    auto& s=stats();
++    s.main.fetch_add(bytes-second);
++    const auto prev=s.second.fetch_add(second);
++    if((prev==0 && second) || (prev>>35)!=((prev+second)>>35))s.log();
++    return true;
++  }
++};
+diff --git a/native/src/core/os/fs.cpp b/native/src/core/os/fs.cpp
+--- a/native/src/core/os/fs.cpp
++++ b/native/src/core/os/fs.cpp
+@@ -130,7 +130,14 @@
+ 
+ }
+ 
++#ifdef _WIN32
++#include "dual_io.inc"
++#endif
++
+ struct MappedFile::DirectState {
++#ifdef _WIN32
++  std::unique_ptr<DualStripe> stripe;
++#endif
+   std::once_flag open_once;
+   std::atomic<std::size_t> align_bytes{0};
+ #ifdef _WIN32
+@@ -201,6 +208,7 @@
+   data_ = static_cast<const std::byte*>(view);
+   file_handle_ = file;
+   map_handle_ = map;
++  direct->stripe=DualStripe::open(path,file,size_);
+ #else
+   const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+   if (fd < 0) throw std::runtime_error(parse::utf8_from_path(path) + ": cannot open: " + std::strerror(errno));
+@@ -464,6 +472,7 @@
+   (void)offset_bytes;
+   (void)bytes;
+   if (!direct_) return false;
++  if (direct_->stripe) return false;
+   if (size_ < k_cached_probe_min_bytes) return true;
+   std::call_once(direct_->cache_once, [&] {
+     try {
+@@ -568,6 +577,8 @@
+     fallback_copy(0);
+     return;
+   }
++  if (direct_->stripe && aligned_bytes==expected &&
++      direct_->stripe->read(h,aligned_offset_bytes,aligned_dst,aligned_bytes,true))return;
+   bool invalid_param = false;
+   const std::size_t done = read_overlapped(h, path_, "NO_BUFFERING", aligned_offset_bytes, aligned_dst, aligned_bytes,
+                                            expected, align, &invalid_param);
+@@ -660,6 +671,7 @@
+     if (h != INVALID_HANDLE_VALUE) direct_->cached_handle = h;
+   });
+   HANDLE h = direct_->cached_handle ? direct_->cached_handle : file_handle_;
++  if (direct_->stripe && direct_->stripe->read(h,offset_bytes,dst,bytes,false))return;
+   (void)read_overlapped(h, path_, "cached", offset_bytes, dst, bytes, bytes, 0, nullptr);
+ #else
+ #ifdef __linux__
+diff --git a/native/src/core/safetensors.cpp b/native/src/core/safetensors.cpp
+--- a/native/src/core/safetensors.cpp
++++ b/native/src/core/safetensors.cpp
+@@ -13,6 +13,7 @@
+ #include <bit>
+ #include <cstring>
+ #include <limits>
++#include <map>
+ #include <set>
+ #include <stdexcept>
+ 
+@@ -227,7 +228,16 @@
+   if (ends_with_ci(parse::utf8_from_path(file_.filename()), k_index_suffix)) {
+     load_index(file_, key_prefix);
+   } else {
+-    maps_.push_back(std::make_unique<os::MappedFile>(file_));
++    fs::path archive = file_;
++    if (file_.extension() == ".tmap") {
++      const auto name = file_.filename();
++      if (name != "ear.tmap" && name != "wan.tmap") fail(file_, "unknown Studio tensor map");
++      const bool ear = name == "ear.tmap";
++      archive = parse::path_from_utf8(os::env_var(ear ? "TELA_STUDIO_EAR" : "TELA_STUDIO_WAN"));
++      if (!archive.is_absolute() || archive.extension() != (ear ? ".pyt" : ".pth"))
++        fail(file_, "invalid Studio VAE archive");
++    }
++    maps_.push_back(std::make_unique<os::MappedFile>(archive));
+     load_shard(file_, 0, key_prefix);
+   }
+   if (!key_prefix.empty() && tensors_.empty()) {
+@@ -241,23 +251,41 @@
+   if (map.size() < 8) fail(shard_path, "not a safetensors file (shorter than the 8-byte header length)");
+   const std::size_t map_bytes = map.size();
+   const std::byte* bytes = map.data();
+-  std::uint64_t header_bytes = 0;
+-  std::memcpy(&header_bytes, bytes, 8);
+-  constexpr std::uint64_t k_max_header_bytes = std::uint64_t(64) << 20;
+-  if (header_bytes == 0 || header_bytes > k_max_header_bytes || header_bytes > map_bytes - 8)
+-    fail(shard_path, "header length " + std::to_string(header_bytes) + " is invalid or runs past the file");
+-  const std::byte* data = bytes + 8 + header_bytes;
+-  const std::size_t data_bytes = map_bytes - 8 - static_cast<std::size_t>(header_bytes);
+-
++  const bool external = shard_path == file_ && file_.extension() == ".tmap";
++  std::string descriptor;
++  std::string_view hdr_sv;
++  std::size_t payload = 0;
++  if (external) {
++    if (std::memcmp(bytes, "PK\x03\x04", 4) != 0) fail(file_, "invalid Studio VAE archive");
++    descriptor = os::read_file_bounded(file_, 2u << 20, "Studio tensor map");
++    hdr_sv = descriptor;
++  } else {
++    std::uint64_t header_bytes = 0;
++    std::memcpy(&header_bytes, bytes, 8);
++    constexpr std::uint64_t k_max_header_bytes = std::uint64_t(64) << 20;
++    if (header_bytes == 0 || header_bytes > k_max_header_bytes || header_bytes > map_bytes - 8)
++      fail(shard_path, "header length " + std::to_string(header_bytes) + " is invalid or runs past the file");
++    hdr_sv = std::string_view(reinterpret_cast<const char*>(bytes + 8), static_cast<std::size_t>(header_bytes));
++    payload = 8 + static_cast<std::size_t>(header_bytes);
++  }
++  const std::byte* data = bytes + payload;
++  const std::size_t data_bytes = map_bytes - payload;
+   nlohmann::ordered_json header;
+   try {
+-    const std::string_view hdr_sv(reinterpret_cast<const char*>(bytes + 8), static_cast<std::size_t>(header_bytes));
+     header = parse::ordered_json_unique_checked(hdr_sv, std::size_t(64) << 20);
+   } catch (const parse::ValidationError&) {
+     fail(shard_path, "malformed header");
+   }
+   if (!header.is_object()) fail(shard_path, "malformed header");
+   std::vector<std::pair<std::size_t, std::size_t>> spans;
++  if (external && (!header.contains("__metadata__") ||
++                   header.at("__metadata__").value("archive_bytes", std::size_t(0)) != map_bytes))
++    fail(file_, "VAE archive size differs from Studio tensor map");
++  // The Studio EAR .pyt archive ties several activation parameters to the
++  // same storage. Only the external EAR reader above maps this archive type.
++  const bool ear = external && file_.filename() == "ear.tmap" &&
++                   header.at("__metadata__").value("role", std::string{}) == "ear";
++  std::map<std::pair<std::size_t, std::size_t>, std::vector<std::int64_t>> ear_shapes;
+   spans.reserve(header.size());
+   for (const auto& [name, entry] : header.items()) {
+     if (name == "__metadata__") {
+@@ -283,15 +311,17 @@
+     if (begin_u64 > end_u64 || end_u64 > data_bytes) fail(shard_path, who + "data_offsets run past the file");
+     const std::size_t begin = static_cast<std::size_t>(begin_u64);
+     const std::size_t end = static_cast<std::size_t>(end_u64);
+-    if (begin < end) spans.emplace_back(begin, end);
+-
+-    if (!key_prefix.empty() && !name.starts_with(key_prefix)) continue;
++    if (!ear && begin < end) spans.emplace_back(begin, end);
++
++    const bool selected = key_prefix.empty() || name.starts_with(key_prefix);
++    if (!selected && !ear) continue;
+ 
+     const std::string dtype_str = entry["dtype"];
+     const auto found =
+         std::find_if(k_dtypes.begin(), k_dtypes.end(), [&](const DtypeInfo& d) { return dtype_str == d.name; });
+     if (found == k_dtypes.end()) fail(shard_path, who + "unsupported dtype " + dtype_str);
+ 
++    if (external && (begin % 4 != 0 || found->dtype != Dtype::f32)) fail(file_, "unaligned Studio VAE tensor");
+     TensorView view{.dtype = found->dtype, .shard = shard_idx};
+     for (const auto& dim : entry["shape"]) {
+       if (!dim.is_number_unsigned()) fail(shard_path, who + "malformed shape");
+@@ -304,6 +334,17 @@
+     std::size_t expected_bytes = 0;
+     if (!byte_size_checked(view.shape, found->size, expected_bytes) || view.bytes != expected_bytes)
+       fail(shard_path, who + "data_offsets disagree with shape and dtype");
++    // Check even filtered EAR entries for alignment, F32 and identical shape.
++    // Keep each distinct span for the normal partial-overlap check below.
++    if (ear && begin < end) {
++      const auto [it, inserted] = ear_shapes.try_emplace(std::pair{begin, end}, view.shape);
++      if (inserted) {
++        spans.emplace_back(begin, end);
++      } else if (it->second != view.shape) {
++        fail(shard_path, who + "incompatible shapes for shared EAR storage");
++      }
++    }
++    if (!selected) continue;
+     view.data = data + begin;
+ 
+     if (!tensors_.emplace(name, std::move(view)).second) fail(shard_path, who + "duplicate tensor across shards");
+diff --git a/native/src/core/studio_floor.h b/native/src/core/studio_floor.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/core/studio_floor.h
+@@ -0,0 +1,24 @@
++#pragma once
++#include "core/os.h"
++#include <algorithm>
++#include <charconv>
++#include <cstddef>
++
++// Optional per-process floor, never subtracted twice. In the absence of the
++// Studio auto switch all original Toolkit, manual and host-test plans apply.
++namespace tela::vram {
++inline std::size_t studio_floor(std::size_t native) noexcept {
++  static const std::size_t extra = []() noexcept -> std::size_t {
++    try {
++      if (os::env_var("TELA_STUDIO_PROGRESS") != "1") return 0;
++      const auto val = os::env_var("TELA_MAGI2_AUTO_RESERVE_MIB");
++      unsigned value = 0;
++      const char* end = val.data() + val.size();
++      const auto parsed = std::from_chars(val.data(), end, value);
++      if (parsed.ec != std::errc{} || parsed.ptr != end || value > 4096) return 0;
++      return std::size_t(value) << 20;
++    } catch (...) { return 0; }
++  }();
++  return std::max(native, extra);
++}
++}  // namespace tela::vram
+diff --git a/native/src/engine/probe_host.cpp b/native/src/engine/probe_host.cpp
+--- a/native/src/engine/probe_host.cpp
++++ b/native/src/engine/probe_host.cpp
+@@ -184,7 +184,7 @@
+     }
+     target = probed;
+   } else {
+-    resolved_name = has_family ? explicit_family : std::string("h3");
++    resolved_name = has_family ? explicit_family : std::string("magi2");
+     for (const Family& f : families()) {
+       if (f.name && parse::ascii_lower(f.name) == resolved_name) {
+         target = &f;
+diff --git a/native/src/engine/registry.cpp b/native/src/engine/registry.cpp
+--- a/native/src/engine/registry.cpp
++++ b/native/src/engine/registry.cpp
+@@ -3,12 +3,8 @@
+ #include "core/safetensors.h"
+ #include "engine/media.h"
+ #include "kernels/linear/nvfp4_format.h"
+-#include "models/h3/pipeline.h"
+-#include "models/ideogram4/pipeline.h"
+ #include "models/magi2/pipeline.h"
+ #include "models/qwen3vl/qwen3vl.h"
+-#include "models/relayvsr/pipeline.h"
+-#include "models/seedvr2/pipeline.h"
+ 
+ #include <format>
+ #include <stdexcept>
+@@ -35,10 +31,6 @@
+ 
+ std::span<const Family> builtin_families() {
+   static const Family k_families[] = {
+-      models::h3::family(),
+-      models::seedvr2::family(),
+-      models::relayvsr::family(),
+-      models::ideogram4::family(),
+       models::magi2::family(),
+   };
+   return k_families;
+diff --git a/native/src/kernels/linear/calibrate_int4.cu b/native/src/kernels/linear/calibrate_int4.cu
+--- a/native/src/kernels/linear/calibrate_int4.cu
++++ b/native/src/kernels/linear/calibrate_int4.cu
+@@ -14,7 +14,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
+-#include <format>
++#include "core/host_format.h"
+ #include <fstream>
+ #include <limits>
+ #include <stdexcept>
+@@ -441,7 +441,7 @@
+     sha.update_str(tag_override);
+   } else {
+     const CalibrateOptions cfg = opts_override ? *opts_override : default_calibrate_options();
+-    sha.update_str(std::format(
++    sha.update_str(::tela::host_format(
+         "h3_hsvdquant_w4a4_v4|rmid={}|rbnd={}|bblk={}|gamma={:.3f}|damp={:.4f}|iters={}|clip={:.3f}|dgptq={}|"
+         "group={}|hadamard=walsh|alpha={:.3f}|stat=rms|",
+         cfg.rank, cfg.boundary_rank, cfg.boundary_blocks, cfg.gamma, cfg.damping, cfg.iters, cfg.clip_w,
+@@ -482,9 +482,9 @@
+     sha.update_str("|lora=");
+     if (!entry.path.empty() && std::filesystem::exists(entry.path)) {
+       hash_file_head_tail(sha, entry.path);
+-      sha.update_str(std::format(":{:.6f}", entry.strength));
++      sha.update_str(::tela::host_format(":{:.6f}", entry.strength));
+     } else {
+-      sha.update_str(std::format("{}:{:.6f}:{}", entry.name, entry.strength, entry.size));
++      sha.update_str(::tela::host_format("{}:{:.6f}:{}", entry.name, entry.strength, entry.size));
+     }
+     if (!entry.blocks_spec.empty()) {
+       sha.update_str("|blocks=");
+diff --git a/native/src/models/common/hessian.cu b/native/src/models/common/hessian.cu
+--- a/native/src/models/common/hessian.cu
++++ b/native/src/models/common/hessian.cu
+@@ -16,7 +16,7 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstring>
+-#include <format>
++#include "core/host_format.h"
+ #include <fstream>
+ #include <stdexcept>
+ #include <thread>
+@@ -409,7 +409,7 @@
+ }
+ 
+ std::filesystem::path Capture::block_bin_path(int group_idx, int block) const {
+-  return cfg_.out_dir / cfg_.group_names.at(std::size_t(group_idx)) / std::format("block_{:02d}.bin", block);
++  return cfg_.out_dir / cfg_.group_names.at(std::size_t(group_idx)) / ::tela::host_format("block_{:02d}.bin", block);
+ }
+ 
+ void Capture::ensure_block_file(int group_idx, int block) {
+@@ -704,7 +704,7 @@
+     acc.diag_rms_rel_err = max_rel_err;
+     manifest["layers"].push_back({
+         {"name", spec.name},
+-        {"file", std::format("block_{:02d}.bin", spec.block)},
++        {"file", ::tela::host_format("block_{:02d}.bin", spec.block)},
+         {"offset", st.block_offset_bytes},
+         {"dim", dim},
+         {"tokens", acc.tokens},
+diff --git a/native/src/models/common/horizon_basis.cu b/native/src/models/common/horizon_basis.cu
+--- a/native/src/models/common/horizon_basis.cu
++++ b/native/src/models/common/horizon_basis.cu
+@@ -9,7 +9,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstring>
+-#include <format>
++#include "core/host_format.h"
+ #include <optional>
+ #include <stdexcept>
+ #include <string>
+@@ -197,7 +197,7 @@
+ Meta parse_meta(const Safetensors& st, const std::filesystem::path& path) {
+   Meta out{};
+   if (const auto k = find_meta(st, "horizon_basis"); k && *k != "triangular")
+-    throw std::runtime_error(std::format("{}: unsupported __metadata__.horizon_basis '{}' (expected 'triangular')",
++    throw std::runtime_error(::tela::host_format("{}: unsupported __metadata__.horizon_basis '{}' (expected 'triangular')",
+                                          path.string(), *k));
+   if (const auto s = find_meta(st, "horizon_final_step_scale", "anyflow2_final_step_size_scale"))
+     out.final_step_scale = parse::positive<float>(path.string() + ": __metadata__.horizon_final_step_scale", *s, *s);
+@@ -234,19 +234,19 @@
+     }
+     if (!matches_any_spec(stem, specs)) continue;
+     if (!find_stream(st, lora::strip_prefixes(stem)).has_value())
+-      throw std::runtime_error(std::format("{}: orphaned basis_proj tensor '{}' has no matching lora_A/lora_down",
++      throw std::runtime_error(::tela::host_format("{}: orphaned basis_proj tensor '{}' has no matching lora_A/lora_down",
+                                            path.string(), name));
+   }
+   for (const StreamSpec& sp : specs) {
+     const auto found = find_stream(st, sp.stem);
+     if (!found) {
+       if (sp.required)
+-        throw std::runtime_error(std::format("{}: missing required horizon basis stream {}.lora_{{A,B}}.weight",
++        throw std::runtime_error(::tela::host_format("{}: missing required horizon basis stream {}.lora_{{A,B}}.weight",
+                                              path.string(), sp.stem));
+       continue;
+     }
+     if (!found->b)
+-      throw std::runtime_error(std::format("{}: {} has no matching up weight", path.string(), found->a_name));
++      throw std::runtime_error(::tela::host_format("{}: {} has no matching up weight", path.string(), found->a_name));
+     const TensorView &a = *found->a, &b = *found->b;
+     const bool ok_dt = (is_float_dtype(a.dtype) || a.dtype == Dtype::f8_e4m3) &&
+                        (is_float_dtype(b.dtype) || b.dtype == Dtype::f8_e4m3);
+@@ -254,7 +254,7 @@
+                     a.shape[0] >= 1 && a.shape[1] == sp.in_dim && b.shape[1] == a.shape[0] &&
+                     b.shape[0] >= sp.out_dim && (b.shape[0] % sp.out_dim) == 0;
+     if (!ok)
+-      throw std::runtime_error(std::format("{}: {} shape/dtype mismatch (A={}, B={}, need in_dim={}, B rows divisible by {})",
++      throw std::runtime_error(::tela::host_format("{}: {} shape/dtype mismatch (A={}, B={}, need in_dim={}, B rows divisible by {})",
+                                            path.string(), sp.stem, format_shape(a.shape), format_shape(b.shape),
+                                            sp.in_dim, sp.out_dim));
+     (void)lora::resolve_scale(st, path, found->stem, found->adapter_name, int(a.shape[0]), strength);
+@@ -313,7 +313,7 @@
+   const Meta m = parse_meta(st, path);
+   ExportData out;
+   out.metadata = {{"horizon_basis", "triangular"},
+-                  {"horizon_final_step_scale", std::format("{:g}", m.final_step_scale)},
++                  {"horizon_final_step_scale", ::tela::host_format("{:g}", m.final_step_scale)},
+                   {"horizon_steps", std::to_string(m.default_steps)}};
+   auto push_bf16 = [&](std::string dst_name, const std::string& src_name, const TensorView& v) {
+     std::size_t count = 1;
+diff --git a/native/src/models/magi2/config.cpp b/native/src/models/magi2/config.cpp
+--- a/native/src/models/magi2/config.cpp
++++ b/native/src/models/magi2/config.cpp
+@@ -143,7 +143,8 @@
+     }
+     const bool scalar_ok = sc.shape.empty() || (sc.shape.size() == 1 && sc.shape[0] == 1);
+     const bool rowwise_ok =
+-        is_3d ? (sc.shape.size() == 2 && sc.shape[0] == expected_experts && sc.shape[1] == expected_rows)
++        is_3d ? ((sc.shape.size() == 2 || (sc.shape.size() == 3 && sc.shape[2] == 1)) &&
++                 sc.shape[0] == expected_experts && sc.shape[1] == expected_rows)
+               : (sc.shape.size() == 1 && sc.shape[0] == expected_rows) ||
+                     (sc.shape.size() == 2 && sc.shape[0] == expected_rows && sc.shape[1] == 1);
+     if (!scalar_ok && !rowwise_ok) {
+@@ -190,12 +191,14 @@
+     expect_dims(srel, srel_key, expected_rows, expected_cols / gs);
+ 
+     const TensorView& sch = st.at(sch_key);
+-    if (sch.dtype != Dtype::f32) {
+-      throw std::runtime_error("magi2: " + sch_key + " must be F32, got " + dtype_name(sch.dtype));
++    if (!is_float_dtype(sch.dtype)) {
++      throw std::runtime_error("magi2: " + sch_key + " must be float dtype, got " + dtype_name(sch.dtype));
+     }
+     const bool sch_ok =
+-        is_3d ? (sch.shape.size() == 2 && sch.shape[0] == expected_experts && sch.shape[1] == expected_rows)
+-              : (sch.shape.size() == 1 && sch.shape[0] == expected_rows);
++        is_3d ? ((sch.shape.size() == 2 || (sch.shape.size() == 3 && sch.shape[2] == 1)) &&
++                 sch.shape[0] == expected_experts && sch.shape[1] == expected_rows)
++              : (sch.shape.size() == 1 && sch.shape[0] == expected_rows) ||
++                    (sch.shape.size() == 2 && sch.shape[0] == expected_rows && sch.shape[1] == 1);
+     if (!sch_ok) {
+       throw std::runtime_error("magi2: " + sch_key + " shape mismatch: got " + format_shape(sch.shape));
+     }
+@@ -234,7 +237,8 @@
+                                dtype_name(sc.dtype));
+     }
+     const bool rowwise_ok =
+-        is_3d ? (sc.shape.size() == 2 && sc.shape[0] == expected_experts && sc.shape[1] == expected_rows)
++        is_3d ? ((sc.shape.size() == 2 || (sc.shape.size() == 3 && sc.shape[2] == 1)) &&
++                 sc.shape[0] == expected_experts && sc.shape[1] == expected_rows)
+               : (sc.shape.size() == 1 && sc.shape[0] == expected_rows) ||
+                     (sc.shape.size() == 2 && sc.shape[0] == expected_rows && sc.shape[1] == 1);
+     if (!rowwise_ok) {
+diff --git a/native/src/models/magi2/dit.cpp b/native/src/models/magi2/dit.cpp
+--- a/native/src/models/magi2/dit.cpp
++++ b/native/src/models/magi2/dit.cpp
+@@ -1,3 +1,4 @@
++#include <cstdio>
+ #include "models/magi2/dit.h"
+ #include "models/magi2/hessian_capture.h"
+ 
+@@ -475,6 +476,8 @@
+   lora_generation_ = other.lora_generation_;
+   graph_exec_ = std::exchange(other.graph_exec_, nullptr);
+   graph_key_ = std::move(other.graph_key_);
++  studio_attn_ = other.studio_attn_;
++  studio_graph_attn_ = other.studio_graph_attn_;
+   graph_captures_ = other.graph_captures_;
+   graph_replays_ = other.graph_replays_;
+   cancel_flag_ = other.cancel_flag_;
+@@ -670,7 +673,7 @@
+ }
+ 
+ void Dit::set_loras(std::span<const lora::File> files, cudaStream_t stream) {
+-  TELA_CHECK(loaded_, "magi2 dit: set_loras called before load");
++  TELA_CHECK(loaded_ || has_layout_, "magi2 dit: set_loras called before layout");
+   clear_graph();
+   const Config& cfg = weights_.config();
+   if (files.empty()) {
+@@ -973,6 +976,39 @@
+   } catch (...) {
+     return std::numeric_limits<std::size_t>::max();
+   }
++}
++
++bool Dit::try_stage_workspace(const WorkloadShape& wl, std::span<const WorkloadShape> windows, VramPlan& vp, std::size_t pool,
++                              std::size_t& work, std::span<const lora::File> loras, cudaStream_t stream) {
++  TELA_CHECK(has_layout_ && !loaded_, "magi2 dit: staging requires an idle layout");
++  const gpu::DeviceGuard dg(device_);
++  if (!loras.empty()) set_loras(loras, stream);
++  const int rows = std::max(wl.total_rows, wl.uncond_total_rows);
++  const auto spark = planned_perm_bytes(rows, wl.spark_enabled, false);
++  const auto active = planned_perm_bytes(rows, false, wl.reuse_tail_rows > 0);
++  // Use the same measuring forward as execution. Warm-up, CFG and reuse
++  // share a single scratch allocation, sized for the largest pass.
++  vp.dit_scratch_bytes = 0;
++  auto measure = [&](int n, int valid, std::array<int, 3> sizes, int tail) {
++    for (int sparse = 0; sparse <= int(wl.spark_enabled); ++sparse) {
++      vp.dit_scratch_bytes = std::max(vp.dit_scratch_bytes,
++          scratch_bytes_for_chunk(n, valid, sizes, sparse != 0, vp.moe_token_chunk, tail, wl.qkv_chunk));
++    }
++  };
++  auto measure_shape = [&](const WorkloadShape& shape) {
++    measure(shape.total_rows, shape.valid_rows, shape.sizes, 0);
++    if (shape.reuse_tail_rows) measure(shape.total_rows, shape.valid_rows, shape.sizes, shape.reuse_tail_rows);
++    if (shape.uncond_total_rows) measure(shape.uncond_total_rows, shape.uncond_total_rows, shape.uncond_sizes, 0);
++  };
++  if (windows.empty()) measure_shape(wl);
++  else for (const auto& shape : windows) measure_shape(shape);
++  vp.ring_slots = std::max(weights_.min_ring_slots(), vp.ring_slots);
++  vp.ring_bytes = ring_arena_bytes(vp.ring_slots, weights_.max_piece_bytes(), weights_.upload_scratch_bytes(), k_align);
++  for (const auto bytes : {fixed_vram_bytes(), spark, active, vp.dit_scratch_bytes, vp.ring_bytes})
++    work = checked::add(work, bytes);
++  vp.min_required_bytes = work;
++  return work <= pool && scratch_arena_.try_resize(vp.dit_scratch_bytes) && ring_arena_.try_resize(vp.ring_bytes) &&
++         spark_perm_arena_.try_resize(spark) && active_perm_arena_.try_resize(active) && sigma_arena_.try_resize(k_align);
+ }
+ 
+ void Dit::prepare_workspace(int total_rows, int valid_rows, std::array<int, 3> sizes, bool spark_enabled,
+@@ -1272,7 +1308,13 @@
+       const auto layer_scope = c.scope();
+       auto h_post = c.alloc<__nv_bfloat16>(eff_s, 4);
+       auto h_res = c.alloc<__nv_bfloat16>(eff_s, 16);
+-      auto x_buf = c.alloc<__nv_bfloat16>(eff_s, hidden);
++      // All three tensors run on the same stream in disjoint intervals:
++      // normalized input -> QKV -> attention -> gated Q -> projection,
++      // then normalized FFN input -> split -> routing. Q, K, V, split_out
++      // and branch_out remain independent. In reuse mode s may exceed eff_s.
++      const int layer_width = std::max(hidden, std::max(q_dim, cfg.split_merge_intermediate));
++      auto shared_rows = c.alloc<__nv_bfloat16>(s, layer_width);
++      nn::Tensor<__nv_bfloat16> x_buf{shared_rows.data, eff_s, hidden};
+ 
+       {
+         const auto attn_scope = c.scope();
+@@ -1336,7 +1378,9 @@
+           }
+         }
+ 
+-        auto attn_seq = c.alloc<__nv_bfloat16>(s, q_dim);
++        // The last QKV projection has consumed x_buf. The gate below
++        // writes to q_seq, so the output projection can reuse x_buf again.
++        nn::Tensor<__nv_bfloat16> attn_seq{shared_rows.data, s, q_dim};
+         {
+           const auto attend_scope = c.scope();
+           const std::optional<attn::Path> active_spark =
+@@ -1405,6 +1449,16 @@
+                 aplan.key_permutation = k_perm_ptr;
+               }
+               attn::attend(aa, aplan, stream);
++              if (aplan.keys != attn::Keys::routed) {
++                ++studio_attn_.dense;
++              } else {
++                switch (attn::pick_spark_kernel(aa.device, aa)) {
++                  case attn::SparkKernel::int8: ++studio_attn_.int8; break;
++                  case attn::SparkKernel::fp8: ++studio_attn_.fp8; break;
++                  case attn::SparkKernel::fp4_120a: ++studio_attn_.fp4; break;
++                  case attn::SparkKernel::none: break;  // rejected by attend()
++                }
++              }
+             }
+             if (valid < s) {
+               CUDA_CHECK(cudaMemsetAsync(attn_seq.data + std::size_t(valid) * q_dim, 0,
+@@ -1642,8 +1696,8 @@
+           });
+         }
+ 
+-        nn::Tensor<__nv_bfloat16> routed_heads =
+-            (mid <= hidden) ? nn::Tensor<__nv_bfloat16>{x_buf.data, eff_s, mid} : c.alloc<__nv_bfloat16>(eff_s, mid);
++        // All modalities have consumed x_norm. The permute is out of place.
++        nn::Tensor<__nv_bfloat16> routed_heads{shared_rows.data, eff_s, mid};
+         if (!measuring) {
+           tela::magi2::ops::heads_to_hsd_bf16(split_out.data, routed_heads.data, eff_s, cfg.moe_heads,
+                                                             d_head, stream);
+@@ -2046,9 +2100,11 @@
+ 
+   bool fell_back_eager = false;
+   if (want_graph) {
++    const StudioAttentionCounts before_capture = studio_attn_;
+     const GraphKey key = make_graph_key(in, stream);
+     if (graph_exec_ && graph_key_.has_value() && *graph_key_ == key) {
+       CUDA_CHECK(cudaGraphLaunch(graph_exec_, stream));
++      studio_attn_ += studio_graph_attn_;
+       ++graph_replays_;
+       perf::state().record_graph_replay();
+       return;
+@@ -2114,6 +2170,7 @@
+         } else {
+           graph_exec_ = exec_guard.release();
+           graph_key_ = key;
++          studio_graph_attn_ = studio_attn_ - before_capture;
+           ++graph_captures_;
+           perf::state().record_graph_capture();
+           CUDA_CHECK(cudaGraphLaunch(graph_exec_, stream));
+@@ -2121,6 +2178,8 @@
+         }
+       }
+     }
++    // A failed capture did not submit a graph; count only its eager retry.
++    studio_attn_ = before_capture;
+   }
+ 
+   if (!fell_back_eager) {
+@@ -2172,6 +2231,12 @@
+       ring_key_ = rkey;
+     }
+     PinnedUploader::ReadaheadGuard readahead(weights_.uploader(), &sp);
++    if (const auto* up = weights_.uploader()) {
++      std::fprintf(stderr, "[lab.buffers] disk_slots=%d disk_pinned=%d disk_pin_bytes=%zu staging_slots=%d staging_slot_bytes=%zu gpu_slots=%d gpu_slot_bytes=%zu hits_to_date=%zu pinned_hits=%zu\n",
++          up->readahead_slots(), int(up->readahead_is_pinned()), up->ra_pin_bytes(),
++          up->active_slots(), up->active_slot_bytes(), slots, std::size_t(sp.slot_bytes),
++          up->readahead_hits(), up->readahead_pinned_hits());
++    }
+     ring_->prefetch();
+     nn::Ctx ctx = nn::Ctx::over(scratch_arena_.at(0), scratch_arena_.capacity(), stream);
+     execute_forward(ctx, in, ring_.get(), stream, moe_token_chunk_);
+diff --git a/native/src/models/magi2/dit.h b/native/src/models/magi2/dit.h
+--- a/native/src/models/magi2/dit.h
++++ b/native/src/models/magi2/dit.h
+@@ -128,6 +128,25 @@
+   std::array<int, 3> uncond_sizes{};
+ };
+ 
++// Count actual attention submissions, not a predicted layer count. A
++// single sampling step may run several branches, several windows or none.
++struct StudioAttentionCounts {
++  std::uint64_t dense = 0;
++  std::uint64_t fp8 = 0;
++  std::uint64_t int8 = 0;
++  std::uint64_t fp4 = 0;
++
++  StudioAttentionCounts operator-(const StudioAttentionCounts& prev) const noexcept {
++    return {dense - prev.dense, fp8 - prev.fp8, int8 - prev.int8, fp4 - prev.fp4};
++  }
++  void operator+=(const StudioAttentionCounts& rhs) noexcept {
++    dense += rhs.dense;
++    fp8 += rhs.fp8;
++    int8 += rhs.int8;
++    fp4 += rhs.fp4;
++  }
++};
++
+ class Dit {
+  public:
+   Dit() = default;
+@@ -140,6 +159,8 @@
+   void prepare_layout(const std::filesystem::path& checkpoint_path, const WeightLoadOptions& opts,
+                       const gpu::Profile& profile, std::span<const lora::File> loras = {});
+   void set_planned_loras(std::span<const lora::File> files);
++  bool try_stage_workspace(const WorkloadShape& wl, std::span<const WorkloadShape> windows, VramPlan& vp, std::size_t pool,
++                           std::size_t& work, std::span<const lora::File> loras, cudaStream_t stream);
+   void realize_plan(const VramPlan& vp, const WeightBudgetConfig& budget, cudaStream_t stream,
+                     std::span<const lora::File> loras = {});
+   void load(const std::filesystem::path& checkpoint_path, const WeightLoadOptions& opts,
+@@ -185,6 +206,7 @@
+   const DitWeights& weights() const noexcept { return weights_; }
+   std::size_t vram_bytes() const noexcept;
+   std::uint64_t lora_generation() const noexcept { return lora_generation_; }
++  StudioAttentionCounts studio_attention_counts() const noexcept { return studio_attn_; }
+   int graph_captures() const noexcept { return graph_captures_; }  // dead-wiring-ok: L0 graph test inspection accessor
+   int graph_replays() const noexcept { return graph_replays_; }  // dead-wiring-ok: L0 graph test inspection accessor
+   const std::optional<GraphKey>& last_graph_key() const noexcept { return graph_key_; }  // dead-wiring-ok: L0 graph test inspection accessor
+@@ -268,6 +290,8 @@
+ 
+   cudaGraphExec_t graph_exec_ = nullptr;
+   std::optional<GraphKey> graph_key_;
++  mutable StudioAttentionCounts studio_attn_{};
++  StudioAttentionCounts studio_graph_attn_{};
+   int graph_captures_ = 0;
+   int graph_replays_ = 0;
+   const std::atomic<bool>* cancel_flag_ = nullptr;
+diff --git a/native/src/models/magi2/dit_weights.cpp b/native/src/models/magi2/dit_weights.cpp
+--- a/native/src/models/magi2/dit_weights.cpp
++++ b/native/src/models/magi2/dit_weights.cpp
+@@ -27,6 +27,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include <cstdlib>
+ #include <deque>
+ #include <exception>
+ #include <filesystem>
+@@ -837,7 +838,8 @@
+     TELA_CHECK(spec->convrot.value_or(true) && spec->convrot_groupsize == linear::convrot::k_group_size,
+                "magi2 weights: MoE convrot_w4a4 requires convrot=true and convrot_groupsize=256 for " + base);
+     const TensorView& sc = st.at(base + ".weight_scale");
+-    TELA_CHECK(is_float_dtype(sc.dtype) && sc.shape.size() == 2 && sc.shape[0] == total_experts && sc.shape[1] == rows,
++    TELA_CHECK(is_float_dtype(sc.dtype) && (sc.shape.size() == 2 || (sc.shape.size() == 3 && sc.shape[2] == 1)) &&
++                   sc.shape[0] == total_experts && sc.shape[1] == rows,
+                "magi2 weights: MoE convrot_w4a4 weight_scale shape mismatch for " + base);
+     slot.is_asym_w4a8 = true;
+     slot.is_sym_int4 = true;
+@@ -876,7 +878,8 @@
+                "magi2 weights: MoE asym shape mismatch for " + wkey);
+     TELA_CHECK(cb.shape.size() == 1 && cb.shape[0] == expected_cb,
+                "magi2 weights: MoE asym codebook size mismatch for " + base);
+-    TELA_CHECK(sch.shape.size() == 2 && sch.shape[0] == total_experts && sch.shape[1] == rows,
++    TELA_CHECK(is_float_dtype(sch.dtype) && (sch.shape.size() == 2 || (sch.shape.size() == 3 && sch.shape[2] == 1)) &&
++                   sch.shape[0] == total_experts && sch.shape[1] == rows,
+                "magi2 weights: MoE asym s_channel shape mismatch for " + base);
+     TELA_CHECK(srel.dtype == Dtype::f8_e4m3 && srel.shape.size() == 3 && srel.shape[0] == total_experts &&
+                    srel.shape[1] == rows && srel.shape[2] == cols / gs,
+@@ -935,7 +938,8 @@
+       bc.scalar_f32 = static_cast<float>(read_scalar_f64(st, base + ".weight_scale"));
+       piece.slices.push_back(bc);
+     } else {
+-      TELA_CHECK(sc.shape.size() == 2 && sc.shape[0] == total_experts && sc.shape[1] == rows,
++      TELA_CHECK((sc.shape.size() == 2 || (sc.shape.size() == 3 && sc.shape[2] == 1)) &&
++                     sc.shape[0] == total_experts && sc.shape[1] == rows,
+                  "magi2 weights: MoE INT8 scale shape mismatch for " + base);
+       const std::size_t sc_head_src = sc.bytes / static_cast<std::size_t>(total_heads);
+       const std::size_t sc_head_off = static_cast<std::size_t>(head_idx) * sc_head_src;
+@@ -1054,7 +1058,7 @@
+   throw std::runtime_error("magi2 weights: unsupported MoE dtype " + std::string(dtype_name(w.dtype)) + " for " + wkey);
+ }
+ 
+-SliceCopy make_gguf_slice(const sw::gguf::TensorInfo& t, std::size_t sub_offset, std::size_t sub_bytes, CopyOp op,
++SliceCopy make_gguf_slice([[maybe_unused]] const sw::gguf::File& owner, const sw::gguf::TensorInfo& t, std::size_t sub_offset, std::size_t sub_bytes, CopyOp op,
+                           std::size_t dst_offset, std::size_t dst_bytes, Dtype src_dtype) {
+   TELA_CHECK(checked::add(sub_offset, sub_bytes) <= t.bytes, "magi2 weights: GGUF tensor sub-slice out of bounds");
+   SliceCopy sc{};
+@@ -1062,6 +1066,19 @@
+   sc.dst_offset = dst_offset;
+   sc.dst_bytes = dst_bytes;
+   sc.host_src = reinterpret_cast<const std::byte*>(t.data) + sub_offset;
++#ifdef _WIN32
++  // GGUF normally stores only a view pointer. Keep the backing file for both
++  // host staging and tier-2 uploads when striping has been requested.
++  if (std::getenv("TELA_MAGI2_STRIPES")) {
++    const auto* backing = owner.mapped_file();
++    const auto offset = backing->offset_of(sc.host_src, sub_bytes);
++    if (offset.has_value()) {
++      sc.file = backing;
++      sc.file_offset = *offset;
++      sc.host_src = nullptr;
++    }
++  }
++#endif
+   sc.src_bytes = sub_bytes;
+   sc.src_dtype = src_dtype;
+   return sc;
+@@ -1084,7 +1101,7 @@
+   const std::size_t dst_bytes = checked::mul(expected_elems, sizeof(float));
+   const std::size_t off = bump_align(piece.bytes, dst_bytes);
+   const CopyOp op = (dt == Dtype::f32) ? CopyOp::raw : CopyOp::cast_to_f32;
+-  piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, op, off, dst_bytes, dt));
++  piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, op, off, dst_bytes, dt));
+   return VecSlot{off, expected_elems};
+ }
+ 
+@@ -1102,14 +1119,14 @@
+     const std::size_t dst_bytes = checked::mul(checked::mul(std::size_t(rows), std::size_t(cols)), sizeof(std::uint16_t));
+     slot.data_offset = bump_align(piece.bytes, dst_bytes);
+     const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
+-    piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
++    piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
+     return slot;
+   }
+   const auto qf = sw::detail::wire_quant_format(t.storage);
+   TELA_CHECK(qf.has_value() && sw::has_role(*qf, sw::Role::dense), "magi2 weights: unsupported GGUF dense quant for " + key);
+   slot.format = *qf;
+   slot.data_offset = bump_align(piece.bytes, t.bytes);
+-  piece.slices.push_back(make_gguf_slice(t, 0, t.bytes, CopyOp::raw, slot.data_offset, t.bytes, Dtype::u8));
++  piece.slices.push_back(make_gguf_slice(gguf, t, 0, t.bytes, CopyOp::raw, slot.data_offset, t.bytes, Dtype::u8));
+   return slot;
+ }
+ 
+@@ -1136,7 +1153,7 @@
+     slot.data_offset = bump_align(piece.bytes, dst_bytes);
+     const CopyOp op = (t.storage == sw::Storage::bf16) ? CopyOp::raw : CopyOp::cast_to_bf16;
+     piece.slices.push_back(
+-        make_gguf_slice(t, head_off, head_bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
++        make_gguf_slice(gguf, t, head_off, head_bytes, op, slot.data_offset, dst_bytes, storage_to_float_dtype(t.storage)));
+     return slot;
+   }
+   const auto qf = sw::detail::wire_quant_format(t.storage);
+@@ -1144,7 +1161,7 @@
+              "magi2 weights: unsupported GGUF MoE quant for " + key);
+   slot.format = *qf;
+   slot.data_offset = bump_align(piece.bytes, head_bytes);
+-  piece.slices.push_back(make_gguf_slice(t, head_off, head_bytes, CopyOp::raw, slot.data_offset, head_bytes, Dtype::u8));
++  piece.slices.push_back(make_gguf_slice(gguf, t, head_off, head_bytes, CopyOp::raw, slot.data_offset, head_bytes, Dtype::u8));
+   return slot;
+ }
+ 
+diff --git a/native/src/models/magi2/pipeline.cpp b/native/src/models/magi2/pipeline.cpp
+--- a/native/src/models/magi2/pipeline.cpp
++++ b/native/src/models/magi2/pipeline.cpp
+@@ -1,7 +1,9 @@
++#include "studio_timeline.h"
+ #include "models/magi2/pipeline.h"
+ 
+ #include "core/arena.h"
+ #include "core/capacity.h"
++#include "core/studio_floor.h"
+ #include "core/check.h"
+ #include "core/checked.h"
+ #include "core/cuda_raii.h"
+@@ -25,6 +27,7 @@
+ #include "models/magi2/config.h"
+ #include "models/magi2/decode.h"
+ #include "models/magi2/dit.h"
++#include "models/magi2/studio_vram.h"
+ #include "models/magi2/encode_cache.h"
+ #include "models/magi2/hessian_capture.h"
+ #include "models/magi2/kernels/ops.h"
+@@ -38,6 +41,7 @@
+ #include "models/magi2/resume.h"
+ #include "models/magi2/sampling.h"
+ #include "models/magi2/schedule.h"
++#include "models/magi2/studio_bridge.h"
+ #include "models/magi2/turbo_vaed.h"
+ #include "models/magi2/vram_plan.h"
+ #include "models/magi2/windowed.h"
+@@ -66,6 +70,7 @@
+ #include <stdexcept>
+ #include <string>
+ #include <string_view>
++#include <thread>
+ #include <utility>
+ #include <vector>
+ 
+@@ -292,6 +297,8 @@
+     int height = 0;
+     int num_layers = 0;
+     int stop_after_step = 0;
++    bool studio_progress = false;
++    int preview_first = 0;
+     engine::PreviewMode preview_mode = engine::PreviewMode::auto_;
+     tela_progress_event base_progress{};
+   };
+@@ -304,6 +311,10 @@
+ 
+   void on_block(const model::BlockEvent& ev) override {
+     if (should_cancel()) throw model::CancelledError("render cancelled");
++    if (p_.studio_progress && ev.step > 0) {
++      // Native observer indices start at one; Studio tracks completed steps.
++      studio::progress("layer", ev.step - 1, ev.total_steps, ev.block, ev.total_blocks);
++    }
+     if (!p_.fn) return;
+     tela_progress_event progress = p_.base_progress;
+     progress.stage = TELA_STAGE_BLOCK;
+@@ -372,6 +383,11 @@
+       p_.fn(p_.ctx, &progress);
+     }
+ 
++    if (p_.studio_progress) {
++      studio::progress("step", ev.step, ev.total_steps, p_.num_layers, p_.num_layers);
++      studio::preview(ev, p_.preview_first);
++    }
++
+     if (p_.stop_after_step > 0 && ev.step >= p_.stop_after_step) {
+       return model::StepAction::early_stop;
+     }
+@@ -450,10 +466,14 @@
+     int channels = 0;
+     int parent_video = -1;
+   };
++  // Keep the guide's PCM pointer alive through the alias check below. With
++  // one guide and no standalone audio, build_inputs aliases in.audio to it.
++  // An explicit audio reference instead has its own PCM and stays enabled.
++  const bool video_only = os::env_var("TELA_STUDIO_VIDEO_ONLY") == "1";
+   std::vector<RawAudio> raw_audios;
+   for (std::size_t v = 0; v < refs.vids.size(); ++v) {
+     const tela_video& vid = refs.vids[v];
+-    if (vid.audio != nullptr && vid.audio_samples > 0) {
++    if (!video_only && vid.audio != nullptr && vid.audio_samples > 0) {
+       if (vid.audio_rate <= 0 || (vid.audio_channels != 1 && vid.audio_channels != 2)) {
+         throw parse::ValidationError("magi2: invalid paired audio on reference video " + std::to_string(v), "audio");
+       }
+@@ -483,6 +503,12 @@
+     }
+   }
+ 
++  if (video_only) {
++    for (auto& v : refs.vids) {
++      v.audio = nullptr;
++      v.audio_samples = v.audio_rate = v.audio_channels = 0;
++    }
++  }
+   if (!refs.pics.empty() || !refs.vids.empty() || !raw_audios.empty()) {
+     std::vector<double> vid_secs;
+     vid_secs.reserve(refs.vids.size());
+@@ -660,6 +686,7 @@
+ 
+   void configure(const engine::Options& opts, const gpu::Profile& profile, cudaStream_t stream,
+                  tela_progress_fn, void*) override {
++    if (studio::enabled()) studio::progress("load");
+     int dev_count = 0;
+     CUDA_CHECK(cudaGetDeviceCount(&dev_count));
+     if (opts.device < 0 || opts.device >= dev_count) {
+@@ -679,6 +706,10 @@
+     plan.budget_cfg.vram_cap_bytes = opts.vram_budget_bytes;
+     plan.budget_cfg.allow_resident_weights = opts.allow_resident_weights();
+     plan.budget_cfg.host_pin_budget_bytes = resolve_optional_budget(opts.ram_budget_bytes);
++    if (vram::studio_floor(0) && os::env_var("TELA_HOST_PIN_LIMIT_MB").empty()) {
++      plan.budget_cfg.host_pin_budget_bytes =
++          studio_vram::pin_cap(plan.budget_cfg.host_pin_budget_bytes, os::env_var("TELA_STUDIO_PIN_CAP_MIB"));
++    }
+     plan.cuda_graph = opts.cuda_graph.value_or(plan::CudaGraph::auto_);
+     plan.strict_fastpath = opts.is_strict_fastpath || perf::strict_fastpath();
+     plan.is_decode = opts.is_decode;
+@@ -836,6 +867,26 @@
+ 
+   engine::RenderResult render(const tela_inputs& in, cudaStream_t stream, tela_progress_fn fn, void* ctx) override {
+     const auto t_total0 = Clock::now();
++    const bool studio_progress = studio::enabled();
++    const std::string studio_refiner = studio_progress ? os::env_var("TELA_MAGI2_REFINER_JOB") : std::string{};
++    StudioAttentionCounts attn_start{};
++    const auto report_attention = [&](int step, int total, double ms) {
++      if (!studio_progress) return;
++      const auto end = dit_.studio_attention_counts();
++      const auto counts = end - attn_start;
++      attn_start = end;
++      write_stderr_locked(std::format("[magi2.attn] step={}/{} dense={} fp8={} int8={} fp4={} ms={:.0f}\n",
++                                     step, total, counts.dense, counts.fp8, counts.int8, counts.fp4, ms));
++    };
++    const auto studio_sample = [&](int total, int resumed_step) {
++      if (!studio_progress) return;
++      attn_start = dit_.studio_attention_counts();
++      const PieceSummary pieces = dit_.weights().summary();
++      write_stderr_locked(std::format("[magi2.memory] vram_mib={} pinned_mib={} streamed_mib={}\n",
++                                     pieces.vram_bytes >> 20, pieces.tier1_bytes >> 20, pieces.tier2_bytes >> 20));
++      studio::progress("sample", 0, total, 0, cfg_.num_layers);
++      if (resumed_step > 0) studio::progress("step", resumed_step, total, 0, cfg_.num_layers);
++    };
+     TELA_CHECK(is_ready_ && dit_.has_layout(), "magi2: render called before configure");
+     throw_if_cancelled(cancel_flag_);
+     const gpu::DeviceGuard dg(device_);
+@@ -1003,6 +1054,7 @@
+     };
+ 
+     const auto t_enc0 = Clock::now();
++    if (studio_progress) studio::progress("encode");
+     emit_hud(TELA_STAGE_ENCODE_START);
+ 
+     const std::size_t vid_elems = static_cast<std::size_t>(cfg_.video_in_channels) * static_cast<std::size_t>(n_video);
+@@ -1273,7 +1325,7 @@
+     const bool want_spark_any =
+         (eff_attention.variant == plan::Variant::spark && eff_attention.topk > 0.0f &&
+          eff_attention.topk < 1.0f);
+-    const int qkv_chunk_rows = resolve_qkv_chunk_rows(eff_attention, 0);
++    int qkv_chunk_rows = resolve_qkv_chunk_rows(eff_attention, 0);
+     const Schedule sched = build_schedule(req.steps, extras_.knots, req.shift, req.audio_shift, extras_.denoise);
+     const int eff_steps = static_cast<int>(sched.video_ts.size()) - 1;
+     const window::Quantum win_q = window_quantum(static_cast<double>(req.fps));
+@@ -1403,10 +1455,35 @@
+       return window::Fit{vp.fits, vp.fits ? vp.peak_bytes : vp.min_required_bytes};
+     };
+ 
+-    const window::Plan win_plan =
++    window::Plan win_plan =
+         window::plan(win_q, lat_t, n_audio, 0, extras_.window_frames, extras_.window_overlap, probe_win_fit,
+                      window::NoFit{});
++    const char* timer = std::getenv("TELA_STUDIO_TIMED_BEATS");
++    const bool staged_text = studio_progress && timer && std::string_view(timer) == "1" &&
++        !extras_.is_window_rope_global && !has_i2v && !has_last_frame && !has_refmods && !refs.has_visual() &&
++        !has_dub && !has_canvas && extras_.pins.empty();
++    // Only rebalance automatic joint T2V plans with an underfilled tail.
++    // Fixed lengths, explicit overlaps, and all one-pass plans stay intact.
++    if (staged_text && win_plan.auto_windowed && win_plan.is_windowed() && extras_.window_frames==0 &&
++        extras_.window_overlap==0 && win_sched.seq_steps==0 && win_q.stride_tokens==1 && win_q.stride_frames==4) {
++      const auto n = win_plan.windows.size();
++      const int delta = win_plan.windows.back().video_begin - win_plan.windows[n-2].video_begin;
++      const auto c = studio_time::balance(lat_t, win_plan.window_t, static_cast<int>(n), win_plan.stride_t,
++                                          delta, req.fps, win_q.min_window_tokens);
++      if (c.width>0 && probe_win_fit(c.width).fits) {
++        auto candidate = window::plan_fixed(win_q,lat_t,n_audio,0,c.width,c.overlap*win_q.stride_frames,
++                                            true,win_plan.dropped_step_cache,win_plan.est_single_pass_bytes);
++        if (candidate.windows.size()==n && candidate.windows.back().video_begin+c.width==lat_t) {
++          log("window",std::format("balanced frames={} overlap={} previous={} windows={}",
++              win_q.pixel_frames(c.width),c.overlap*win_q.stride_frames,win_q.pixel_frames(win_plan.window_t),n));
++          win_plan=std::move(candidate);
++        }
++      }
++    }
+     validate_window_compat(extras_, eff_cfg_scale, win_plan, win_sched, eff_steps);
++    if (!studio_refiner.empty() && win_plan.is_windowed()) {
++      throw parse::ValidationError("magi2: Studio Refiner requires a single sampling window", "window-frames");
++    }
+     if (win_plan.is_windowed() && !capture_hessians_.empty()) {
+       throw parse::ValidationError("magi2: --capture-hessians is not supported with multi-window sampling",
+                                    "capture-hessians");
+@@ -1424,8 +1501,18 @@
+         perf::state().note_once(step_cache_note_epoch, "magi2_window_step_cache_off", "blended_multi_window");
+       }
+ 
+-      const window::PromptBeats beats =
++      auto beats =
+           split_json_timeline(raw_prompt, win_plan, win_q, static_cast<double>(req.fps), extras_.is_window_rope_global);
++      if (staged_text && !beats.split_active) {
++        beats = studio_time::split(raw_prompt, win_plan, win_q, req.fps, req.seconds);
++        if (beats.split_active) {
++          log("window", std::format("timed-script cues={} windows={}", beats.beat_count, beats.texts.size()));
++        }
++      }
++      if (studio_progress) {
++        log("window", std::format("windows={} prompts={} sequential={} joint={}", win_plan.windows.size(),
++            beats.split_active ? beats.texts.size() : std::size_t{1}, win_sched.seq_steps, eff_steps - win_sched.seq_steps));
++      }
+ 
+       std::vector<std::uint64_t> pic_masks;
+       pic_masks.reserve(refs.pics.size() + refmods.images.size());
+@@ -1502,6 +1589,7 @@
+       }
+ 
+       const double encode_ms = elapsed_ms(t_enc0);
++      if (studio_progress) studio::progress("prepare");
+       hud_base.encode_ms = encode_ms;
+       hud_base.steps = eff_steps;
+       hud_base.is_spark = want_spark_any ? 1 : 0;
+@@ -1518,6 +1606,7 @@
+       const std::size_t win_ae =
+           checked::mul(static_cast<std::size_t>(win_a), static_cast<std::size_t>(cfg_.audio_in_channels));
+       WorkloadShape win_wl{};
++      std::vector<WorkloadShape> win_shapes;
+       win_wl.qkv_chunk = qkv_chunk_rows;
+       std::size_t max_win_vid_all = win_ve;
+       std::size_t max_win_aud_all = win_ae;
+@@ -1527,6 +1616,9 @@
+         const int rv = static_cast<int>(wi_in.ref_vid_rows.size() / static_cast<std::size_t>(cfg_.video_in_channels));
+         const int ra = static_cast<int>(wi_in.ref_aud_rows.size() / static_cast<std::size_t>(cfg_.audio_in_channels));
+         const ModalityPerm mp = build_modality_perm(win_nv, win_a, wi_in.l_text, ra, rv);
++        WorkloadShape shape{};
++        shape.total_rows = shape.valid_rows = mp.total_rows;
++        shape.sizes = mp.sizes;
+         if (mp.total_rows > win_wl.total_rows) {
+           win_wl.total_rows = mp.total_rows;
+           win_wl.valid_rows = mp.total_rows;
+@@ -1541,12 +1633,18 @@
+         max_win_text_elems = std::max(max_win_text_elems, wi_in.text_feats.size());
+         if (need_uncond) {
+           const ModalityPerm mpu = build_modality_perm(win_nv, win_a, wi_in.l_text_uncond, 0, 0);
++          shape.uncond_total_rows = mpu.total_rows;
++          shape.uncond_sizes = mpu.sizes;
+           if (mpu.total_rows > win_wl.uncond_total_rows) {
+             win_wl.uncond_total_rows = mpu.total_rows;
+             win_wl.uncond_sizes = mpu.sizes;
+           }
+           win_uncond_text = std::max(win_uncond_text, wi_in.uncond_text_feats.size());
+         }
++        if (std::none_of(win_shapes.begin(), win_shapes.end(), [&](const WorkloadShape& prev) {
++              return prev.sizes == shape.sizes && prev.total_rows == shape.total_rows &&
++                     prev.uncond_sizes == shape.uncond_sizes && prev.uncond_total_rows == shape.uncond_total_rows;
++            })) win_shapes.push_back(shape);
+       }
+       const int max_w_rows = std::max(win_wl.total_rows, win_wl.uncond_total_rows);
+       win_wl.spark_enabled = want_spark_any && max_w_rows >= eff_attention.min_rows;
+@@ -1574,12 +1672,10 @@
+           .guidance = extras_.guidance,
+           .step_cache = (win_sched.seq_steps == eff_steps) ? eff_attention.step_cache : plan::StepCache::off,
+       });
+-      const VramPlan win_vp = dit_.make_vram_plan(
+-          win_wl, checked::add(plan_step_arena(win_step_spec).total_bytes, win_sampler_b), vram_mapped_bytes(),
+-          budget_cfg_);
+       WeightBudgetConfig win_budget = budget_cfg_;
+       win_budget.host_pin_reserve_bytes = checked::add(win_budget.host_pin_reserve_bytes, io_stage_need_pin_bytes());
+-      prepare_dit(win_vp, win_budget, restore_ms, stream);
++      const VramPlan win_vp = prepare_sampling(win_wl, plan_step_arena(win_step_spec).total_bytes, win_sampler_b,
++                                               0, win_budget, restore_ms, stream, win_shapes);
+ 
+       const auto t_sample0 = Clock::now();
+       const std::vector<float> init_vid_h = sample_standard_normal(vid_elems, stream_seed(req.seed, "base_video"));
+@@ -1606,6 +1702,7 @@
+       wreq.prefix_noise_aug = extras_.prefix_noise_aug;
+       wreq.is_window_rope_global = extras_.is_window_rope_global;
+       wreq.attention = eff_attention;
++      if (win_wl.qkv_chunk > 0) wreq.attention.qkv_chunk = win_wl.qkv_chunk;
+       wreq.has_dub = has_dub;
+       wreq.has_forced_audio = has_forced_audio;
+       wreq.sampler = extras_.sampler;
+@@ -1623,7 +1720,21 @@
+       wreq.planned_ring_slots = win_vp.ring_slots;
+       wreq.cancel_flag = cancel_flag_;
+ 
++      // Sequential sampling reports the same logical step for each chunk.
++      // Count only complete windows' worth of work in the Studio bar.
++      std::size_t studio_units = 0;
++      const auto studio_windows = win_plan.windows.size();
++      const int studio_seq = std::clamp(win_sched.seq_steps, 0, eff_steps);
++      double studio_window_ms = 0.0;
+       auto on_wstep = [&](int step, int total_steps, double step_ms_val) {
++        const double ms = step_ms_val;
++        if (studio_progress) {
++          studio_window_ms += ms;
++          if (step >= studio_seq || (++studio_units % studio_windows) == 0) {
++            report_attention(step + 1, total_steps, std::exchange(studio_window_ms, 0.0));
++            studio::progress("step", step + 1, total_steps, 0, cfg_.num_layers);
++          }
++        }
+         if (!fn) return;
+         hud_base.dit_ms = (hud_base.dit_ms < 0.0 ? 0.0 : hud_base.dit_ms) + step_ms_val;
+         tela_progress_event ev = hud_base;
+@@ -1639,6 +1750,7 @@
+       hud_base.packed_rows = win_wl.total_rows;
+       emit_hud(TELA_STAGE_SAMPLE_START);
+       if (plan_resources_.cache) plan::sync(plan_resources_);
++      studio_sample(eff_steps, 0);
+       WindowedSamplingResult wres =
+           run_windowed_sampling(wreq, step_arena_, sampler_arena_, io_stage(), on_wstep, stream);
+       const double sample_ms = elapsed_ms(t_sample0);
+@@ -1664,10 +1776,12 @@
+       const auto t_dec0 = Clock::now();
+       if (is_decode_) {
+         release_scratch(stream);
++        if (studio_progress) studio::progress("decode");
+         emit_hud(TELA_STAGE_DECODE_START);
+         decode_outputs(req, len, n_audio, has_dub, audio_disabled, has_forced_audio, passthrough_audio_pcm,
+                        passthrough_audio_rate, res, stream);
+         peak_vram = std::max(peak_vram, vram_mapped_bytes());
++        if (studio_progress) studio::progress("save");
+         hud_base.decode_ms = elapsed_ms(t_dec0);
+         attach_res_mid_frame(hud_base, res);
+         emit_hud(TELA_STAGE_DECODE_DONE, hud_base.decode_ms);
+@@ -1744,6 +1858,7 @@
+     }
+ 
+     const double encode_ms = elapsed_ms(t_enc0);
++    if (studio_progress) studio::progress("prepare");
+     hud_base.encode_ms = encode_ms;
+     hud_base.steps = eff_steps;
+     emit_hud(TELA_STAGE_ENCODE_DONE, encode_ms);
+@@ -1879,9 +1994,9 @@
+       run_budget.host_pin_reserve_bytes = checked::add(
+           run_budget.host_pin_reserve_bytes, plan::reuse_pin_bytes(reuse_cfg, plan_layout, plan_dims));
+     }
+-    const VramPlan vp = dit_.make_vram_plan(
+-        wl, checked::add(checked::add(lay.total_bytes, sampler_bytes), hessian_vram), vram_mapped_bytes(), run_budget);
+-    prepare_dit(vp, run_budget, restore_ms, stream);
++    const VramPlan vp = prepare_sampling(wl, lay.total_bytes, sampler_bytes, hessian_vram,
++                                         run_budget, restore_ms, stream);
++    qkv_chunk_rows = wl.qkv_chunk;
+ 
+     if (plan_resources_.cache) plan::sync(plan_resources_);
+     step_arena_.ensure(lay.total_bytes);
+@@ -2040,6 +2155,8 @@
+     obs_params.num_layers = cfg_.num_layers;
+     obs_params.stop_after_step = extras_.stop_after_step;
+     obs_params.preview_mode = preview_mode_;
++    obs_params.studio_progress = studio_progress;
++    obs_params.preview_first = studio_progress ? studio::preview_first(eff_steps) : 0;
+     obs_params.base_progress = hud_base;
+     Magi2StepObserver step_observer(std::move(obs_params));
+     dit_.set_observer(&step_observer);
+@@ -2112,7 +2229,9 @@
+       }
+     };
+ 
+-    auto on_step = [](int, int, double) {};
++    auto on_step = [&](int step, int total, double ms) {
++      report_attention(step + 1, total, ms);
++    };
+ 
+     SamplingRequest sreq{};
+     sreq.d_vid = d_vid_lat;
+@@ -2146,6 +2265,7 @@
+     sreq.cancel_flag = cancel_flag_;
+     sreq.observer = &step_observer;
+ 
++    studio_sample(eff_steps, sreq.start_step);
+     run_sampling_loop(sreq, sampler_arena_, eval_velocity, on_step, stream);
+     if (want_reuse && plan_resources_.cache) {
+       plan::sync(plan_resources_);
+@@ -2178,15 +2298,21 @@
+     }
+     stage.release_gpu();
+     stage.release_staging();
++    if (!studio_refiner.empty()) {
++      studio::save_refiner(studio_refiner, req.fps, cfg_.video_in_channels, lat_t, lat_h, lat_w, res.latent,
++                            l_text, cfg_.text_in_channels, cached_prompt_.bf16_bits);
++    }
+ 
+     const auto t_dec0 = Clock::now();
+     hud_base.dit_ms = sample_ms;
+     if (is_decode_ || extras_.stop_preview) {
+       release_scratch(stream);
++      if (studio_progress) studio::progress("decode");
+       emit_hud(TELA_STAGE_DECODE_START);
+       decode_outputs(req, len, n_audio, has_dub, audio_disabled, has_forced_audio, passthrough_audio_pcm,
+                      passthrough_audio_rate, res, stream);
+       peak_vram = std::max(peak_vram, vram_mapped_bytes());
++      if (studio_progress) studio::progress("save");
+       hud_base.decode_ms = elapsed_ms(t_dec0);
+       attach_res_mid_frame(hud_base, res);
+       emit_hud(TELA_STAGE_DECODE_DONE, hud_base.decode_ms);
+@@ -2267,7 +2393,7 @@
+       return;
+     }
+     const std::size_t all_owned_vram = vram_mapped_bytes();
+-    const std::size_t floor_v = vram::steady_floor_bytes(profile_.facts.is_wddm, profile_.facts.vram);
++    const std::size_t floor_v = vram::studio_floor(vram::steady_floor_bytes(profile_.facts.is_wddm, profile_.facts.vram));
+     const std::size_t usable_v = vram::usable_bytes(device_, all_owned_vram, budget_cfg_.vram_cap_bytes, 0);
+     const os::HostBudget hb = cuda::probe_host_budget(device_);
+     const gpu::Snapshot snap = gpu::make_phase_snapshot({
+@@ -2346,15 +2472,141 @@
+     ensure_phase_budget(gpu::Phase::encode, qwen_vram, qwen_pin, stream);
+   }
+ 
++  VramPlan prepare_sampling(WorkloadShape& wl, std::size_t step, std::size_t sampler, std::size_t hessian,
++                            const WeightBudgetConfig& budget, double& restore_ms, cudaStream_t stream,
++                            std::span<const WorkloadShape> windows = {}) {
++    using namespace studio_vram;
++    const auto fixed = checked::add(step, sampler);
++    const auto hint = dit_.make_vram_plan(wl, checked::add(fixed, hessian), vram_mapped_bytes(), budget);
++    // Per-job expert batches use the existing measured workspace preflight
++    // under either VRAM budget. Preserve legacy paths without an override.
++    const auto requested = vram::studio_floor(0);
++    const int requested_experts = os::env_var("TELA_STUDIO_PROGRESS") == "1"
++        ? expert_request(os::env_var("TELA_STUDIO_MOE_CHUNK_ROWS")) : 0;
++    if ((!requested && !requested_experts) || hessian || dit_.is_loaded()) {
++      prepare_dit(hint, budget, restore_ms, stream);
++      return hint;
++    }
++    if (plan_resources_.cache) plan::sync(plan_resources_);
++    gpu::sync_setup(stream);
++    const auto floor = std::max(512 * mib, vram::steady_floor_bytes(profile_.facts.is_wddm, profile_.facts.vram));
++    const CacheGuard guard{std::max(requested, floor), floor};
++    const auto free_now = [&] { return cuda::device_vram_info(device_).free_bytes; };
++    const auto pool_now = [&] { return vram::usable_bytes(device_, 0, budget.vram_cap_bytes, 0); };
++    const auto report = [](const char* phase, std::size_t free, std::size_t weights, std::size_t pinned) {
++      write_stderr_locked(std::format("[magi2.vram] phase={} free_mib={} weights_mib={} pinned_mib={}\n",
++                                      phase, free / mib, weights / mib, pinned / mib));
++    };
++    write_stderr_locked(std::format("[magi2.cache] target_mib={} trigger_mib={} floor_mib={}\n",
++                                    guard.target / mib, guard.trigger() / mib, floor / mib));
++    const bool emergency = os::env_var("TELA_MAGI2_AUTO_RETRY") == "1";
++    std::size_t cap = budget.allow_resident_weights && !emergency ? std::size_t(-1) : 0;
++    const int rows = std::max(wl.total_rows, wl.uncond_total_rows);
++    const int normal = pick_dense_token_chunk(rows, cfg_.hidden, profile_.facts.l2, profile_.facts.sms, wl.qkv_chunk);
++    int level = emergency ? 2 : 0;
++    int expert_rows = requested_experts ? requested_experts : hint.moe_token_chunk;
++    const auto reduce_experts = [&]() {
++      if (level != 0) return false;
++      const int smaller = smaller_expert_request(expert_rows, rows);
++      if (!smaller) return false;
++      expert_rows = smaller;
++      return true;
++    };
++    int reductions = 0;
++    for (;;) {
++      throw_if_cancelled(cancel_flag_);
++      ScopeGuard undo([&] {
++        dit_.park_unpinned(stream);
++        is_parked_ = true;
++        step_arena_.release();
++        sampler_arena_.release();
++      });
++      const auto free = free_now();
++      const auto pool = std::min(pool_now(), left(free, guard.target));
++      auto vp = hint;
++      const auto batch = chunks(free, rows, normal, vp.moe_token_chunk, level, expert_rows, requested != 0);
++      // An explicit "off" remains off. Otherwise propagate the measured
++      // limit into both the single-window and the windowed forward calls.
++      if (wl.qkv_chunk >= 0 && (requested || level)) wl.qkv_chunk = batch.tokens;
++      vp.moe_token_chunk = batch.experts;
++      if (level || reductions) vp.ring_slots = 0;  // minimum allowed by the checkpoint
++      std::size_t work = fixed;
++      if (!dit_.try_stage_workspace(wl, windows, vp, pool, work, loras_, stream) ||
++          !step_arena_.try_resize(step) || !sampler_arena_.try_resize(sampler)) {
++        // Reduce only the expert batch before attempting smaller dense chunks.
++        if (reduce_experts()) continue;
++        if (level < 2) {
++          ++level;
++          report("retry", free_now(), 0, 0);
++          continue;
++        }
++        if (work > pool) {
++          throw std::runtime_error(std::format("magi2: sampling VRAM insufficient, need {} MiB more, free {} MiB "
++              "after display reserve. Reduce resolution, duration, fps or references.",
++              (work - pool + mib - 1) / mib, pool / mib));
++        }
++        throw std::runtime_error("magi2: sampling VRAM insufficient during workspace allocation (minimum chunks)");
++      }
++      const auto ready = free_now();
++      report("workspace", ready, 0, 0);
++      vp.fits = true;
++      vp.all_resident = false;
++      vp.weight_vram_target = guard.weight_limit(pool, work, pool_now(), ready, cap);
++      vp.peak_bytes = checked::add(work, vp.weight_vram_target);
++      write_stderr_locked(std::format("[magi2.auto] reserve_mib={} free_mib={} workspace_mib={} weight_budget_mib={}\n",
++                                      guard.target / mib, free / mib, (work + mib - 1) / mib, vp.weight_vram_target / mib));
++      const auto report_chunks = [&]() {
++        write_stderr_locked(std::format("[magi2.chunks] tokens={} experts={} rows={}\n",
++                                        wl.qkv_chunk < 0 ? rows : batch.tokens, batch.experts, rows));
++      };
++      if (!requested_experts) report_chunks();
++      throw_if_cancelled(cancel_flag_);
++      try {
++        prepare_dit(vp, budget, restore_ms, stream, true);
++      } catch (const std::runtime_error& error) {
++        // The VMM heap reports admission failure and physical OOM via the
++        // same typed message. Only retry this specific pre-sampling failure.
++        const std::string_view why(error.what());
++        if (!vp.weight_vram_target || reductions >= 2 || !why.starts_with("GPU ") ||
++            why.find(" out of memory") == why.npos || why.find("[Heap: physical allocation]") == why.npos) throw;
++        throw_if_cancelled(cancel_flag_);
++        cap = ++reductions == 1 ? vp.weight_vram_target / 2 : 0;
++        report("retry", free_now(), 0, 0);
++        continue;
++      }
++      gpu::sync_setup(stream);
++      const auto resident = dit_.weights().summary().vram_bytes;
++      const auto pinned = dit_.weights().tier1_pinned_bytes();
++      auto after = free_now();
++      if (guard.confirm(after)) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(16));
++        after = free_now();
++      }
++      if (!guard.rebalance(after, resident)) {
++        if (requested_experts) report_chunks();
++        report("ready", after, resident, pinned);
++        undo.dismiss();
++        return vp;
++      }
++      report("retry", after, resident, pinned);
++      if (!resident || reductions >= 2) {
++        if (reduce_experts()) continue;
++        throw std::runtime_error("magi2: sampling VRAM insufficient during weight placement");
++      }
++      cap = ++reductions == 1 ? guard.smaller_budget(resident, after) : 0;
++    }
++  }
++
+   void prepare_dit(const VramPlan& vp, const WeightBudgetConfig& run_budget, double& restore_ms,
+-                   cudaStream_t stream) {
++                   cudaStream_t stream, bool staged = false) {
+     const auto t_load0 = Clock::now();
+     ScopeGuard park_on_err([&] {
+       dit_.park_unpinned(stream);
+       is_parked_ = true;
+     });
+     if (!dit_.is_loaded()) {
+-      dit_.realize_plan(vp, run_budget, stream, loras_);
++      if (staged) dit_.realize_plan(vp, run_budget, stream);
++      else dit_.realize_plan(vp, run_budget, stream, loras_);
+       if (strict_fastpath_ && dit_.weights().summary().tier1_partial_pin) {
+         throw std::runtime_error("magi2: --strict-fastpath rejected Tier-1 partial-pin spillover to Tier-2 NVMe");
+       }
+diff --git a/native/src/models/magi2/preview_color.h b/native/src/models/magi2/preview_color.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/preview_color.h
+@@ -0,0 +1,94 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++
++namespace tela::models::magi2::studio::preview_color {
++
++// Numeric Wan22 preview calibration from the installed ComfyUI
++// comfy/latent_formats.py (Wan22.latent_rgb_factors and its bias).
++// Input is normalized MAGI-2 denoised x0 in planar CTHW order.
++// No decoder invocation, inverse VAE scaling, or writes to the sampler.
++inline constexpr float factors[48][3] = {
++    {0.0119f, 0.0103f, 0.0046f},
++    {-0.1062f, -0.0504f, 0.0165f},
++    {0.0140f, 0.0409f, 0.0491f},
++    {-0.0813f, -0.0677f, 0.0607f},
++    {0.0656f, 0.0851f, 0.0808f},
++    {0.0264f, 0.0463f, 0.0912f},
++    {0.0295f, 0.0326f, 0.0590f},
++    {-0.0244f, -0.0270f, 0.0025f},
++    {0.0443f, -0.0102f, 0.0288f},
++    {-0.0465f, -0.0090f, -0.0205f},
++    {0.0359f, 0.0236f, 0.0082f},
++    {-0.0776f, 0.0854f, 0.1048f},
++    {0.0564f, 0.0264f, 0.0561f},
++    {0.0006f, 0.0594f, 0.0418f},
++    {-0.0319f, -0.0542f, -0.0637f},
++    {-0.0268f, 0.0024f, 0.0260f},
++    {0.0539f, 0.0265f, 0.0358f},
++    {-0.0359f, -0.0312f, -0.0287f},
++    {-0.0285f, -0.1032f, -0.1237f},
++    {0.1041f, 0.0537f, 0.0622f},
++    {-0.0086f, -0.0374f, -0.0051f},
++    {0.0390f, 0.0670f, 0.2863f},
++    {0.0069f, 0.0144f, 0.0082f},
++    {0.0006f, -0.0167f, 0.0079f},
++    {0.0313f, -0.0574f, -0.0232f},
++    {-0.1454f, -0.0902f, -0.0481f},
++    {0.0714f, 0.0827f, 0.0447f},
++    {-0.0304f, -0.0574f, -0.0196f},
++    {0.0401f, 0.0384f, 0.0204f},
++    {-0.0758f, -0.0297f, -0.0014f},
++    {0.0568f, 0.1307f, 0.1372f},
++    {-0.0055f, -0.0310f, -0.0380f},
++    {0.0239f, -0.0305f, 0.0325f},
++    {-0.0663f, -0.0673f, -0.0140f},
++    {-0.0416f, -0.0047f, -0.0023f},
++    {0.0166f, 0.0112f, -0.0093f},
++    {-0.0211f, 0.0011f, 0.0331f},
++    {0.1833f, 0.1466f, 0.2250f},
++    {-0.0368f, 0.0370f, 0.0295f},
++    {-0.3441f, -0.3543f, -0.2008f},
++    {-0.0479f, -0.0489f, -0.0420f},
++    {-0.0660f, -0.0153f, 0.0800f},
++    {-0.0101f, 0.0068f, 0.0156f},
++    {-0.0690f, -0.0452f, -0.0927f},
++    {-0.0145f, 0.0041f, 0.0015f},
++    {0.0421f, 0.0451f, 0.0373f},
++    {0.0504f, -0.0483f, -0.0356f},
++    {-0.0837f, 0.0168f, 0.0055f},
++};
++inline constexpr float bias[3] = {0.0317f, -0.0878f, -0.1388f};
++
++inline std::uint8_t channel(float value) {
++  if (!std::isfinite(value)) return 128;
++  return static_cast<std::uint8_t>(std::lround(std::clamp((value + 1.f) * 127.5f, 0.f, 255.f)));
++}
++
++// src points at the first requested pixel in channel 0, stride is the
++// distance between channels, and count may cover multiple packed frames.
++// Remove the temporal blend weight before projection. Never scale the bias.
++inline void project(std::uint8_t* dst, const float* src, std::size_t stride,
++                    std::size_t count, float weight = 1.f) {
++  if (!(weight > 0.f) || !std::isfinite(weight)) {
++    std::fill_n(dst, 3 * count, std::uint8_t{128});
++    return;
++  }
++  const float inv = 1.f / weight;
++  for (std::size_t p = 0; p < count; ++p) {
++    float r = 0.f, g = 0.f, b = 0.f;
++    for (std::size_t k = 0; k < 48; ++k) {
++      const float x = src[k * stride + p] * inv;
++      r += x * factors[k][0];
++      g += x * factors[k][1];
++      b += x * factors[k][2];
++    }
++    dst[3 * p]     = channel(r + bias[0]);
++    dst[3 * p + 1] = channel(g + bias[1]);
++    dst[3 * p + 2] = channel(b + bias[2]);
++  }
++}
++}  // namespace tela::models::magi2::studio::preview_color
+diff --git a/native/src/models/magi2/studio_bridge.h b/native/src/models/magi2/studio_bridge.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/studio_bridge.h
+@@ -0,0 +1,100 @@
++#pragma once
++
++#include "models/magi2/preview_color.h"
++
++#include "core/base64.h"
++#include "core/check.h"
++#include "core/cuda_raii.h"
++#include "core/log.h"
++#include "core/os.h"
++#include "core/safetensors.h"
++#include "models/common/observer.h"
++
++#include <algorithm>
++#include <charconv>
++#include <cmath>
++#include <cstdint>
++#include <filesystem>
++#include <format>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace tela::models::magi2::studio {
++
++// Studio is opt-in and independent of the CLI's HUD and the native observer.
++// All packets go through the engine's stderr lock (previews can span pipe reads).
++inline bool enabled() { return os::env_var("TELA_STUDIO_PROGRESS") == "1"; }
++
++inline void progress(std::string_view phase, int completed = 0, int steps = 0, int layer = 0, int layers = 0) {
++  write_stderr_locked(std::format("@TELA_PROGRESS {} {} {} {} {}\n", phase, completed, steps, layer, layers));
++}
++
++inline int preview_first(int steps) {
++  const std::string raw = os::env_var("TELA_MAGI2_PREVIEW_STEP");
++  if (raw.empty()) return 0;
++  int first = 0;
++  const char* end = raw.data() + raw.size();
++  const auto [ptr, ec] = std::from_chars(raw.data(), end, first);
++  return ec == std::errc{} && ptr == end && first >= 1 && first <= steps ? first : 0;
++}
++
++// x0 is the sampler's current denoised CTHW prediction. Read at most seven
++// time slices into host memory and use Studio's coarse latent view. The
++// sampler owns x0; no extra device allocation or VAE load is needed.
++inline void preview(const model::StepEvent& ev, int& first) {
++  if (first <= 0 || ev.step < first || (ev.step != ev.total_steps && (ev.step - first) % 2 != 0) ||
++      !ev.is_device || !ev.video_x0 || ev.channels != 48 || ev.video_t < 1 ||
++      ev.video_w < 1 || ev.video_w > 448 || ev.video_h < 1 || ev.video_h > 448) {
++    return;
++  }
++  auto* stream = static_cast<cudaStream_t>(ev.cuda_stream);
++  const int frames = std::min(7, ev.video_t);
++  const std::size_t pixels = std::size_t(ev.video_w) * ev.video_h;
++  const std::size_t pitch = pixels * sizeof(float);
++  std::vector<float> host;
++  try {
++    host.resize(pixels * frames * ev.channels);
++    for (int i = 0; i < frames; ++i) {
++      const int t = frames == 1 ? 0 : (i * (ev.video_t - 1) + (frames - 1) / 2) / (frames - 1);
++      CUDA_CHECK(cudaMemcpy2DAsync(host.data() + i * pixels, frames * pitch, ev.video_x0 + t * pixels,
++                                   ev.video_t * pitch, pitch, ev.channels, cudaMemcpyDeviceToHost, stream));
++    }
++    gpu::sync_download(stream);
++    const std::size_t plane = pixels * frames;
++    std::vector<std::uint8_t> rgb(plane * 3u);
++    preview_color::project(rgb.data(), host.data(), plane, plane);
++    write_stderr_locked(std::format("[magi2.preview] step={} width={} height={} frames={} mode=latent rgb={}\n",
++                                    ev.step, ev.video_w, ev.video_h, frames, base64::encode(rgb)));
++  } catch (const std::exception&) {
++    // Finish any outstanding reads before the host buffer goes out of scope.
++    gpu::drain_teardown(stream);
++    first = 0;
++    write_stderr_locked("[magi2] motion preview unavailable, continuing render\n");
++  }
++}
++
++inline void save_refiner(std::string_view key, float fps, int channels, int latent_t, int latent_h, int latent_w,
++                         std::span<const float> video, int tokens, int hidden, std::span<const std::uint16_t> text) {
++  if (key.empty()) return;
++  TELA_CHECK(key.size() == 32 && key.find_first_not_of("0123456789abcdef") == std::string::npos,
++             "magi2: invalid refiner job");
++  TELA_CHECK(fps == 12.5f && channels == 48 && hidden == 5120 && tokens > 0 &&
++             text.size() == std::size_t(tokens) * 5120u &&
++             video.size() == std::size_t(channels) * latent_t * latent_h * latent_w,
++             "magi2: incompatible refiner input");
++  const auto dst = std::filesystem::path("cache") / ("refine-" + std::string(key)) / "samples.safetensors";
++  TELA_CHECK(std::filesystem::is_directory(dst.parent_path()) && !std::filesystem::exists(dst),
++             "magi2: invalid refiner destination");
++  std::vector<std::pair<std::string, TensorView>> tensors;
++  tensors.emplace_back("video", TensorView{Dtype::f32, {channels, latent_t, latent_h, latent_w},
++      reinterpret_cast<const std::byte*>(video.data()), video.size_bytes()});
++  tensors.emplace_back("text", TensorView{Dtype::bf16, {tokens, hidden},
++      reinterpret_cast<const std::byte*>(text.data()), text.size_bytes()});
++  write_safetensors(dst, tensors);
++  write_stderr_locked("[magi2.refiner] saved samples and prompt features\n");
++}
++
++}  // namespace tela::models::magi2::studio
+diff --git a/native/src/models/magi2/studio_timeline.h b/native/src/models/magi2/studio_timeline.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/studio_timeline.h
+@@ -0,0 +1,136 @@
++#pragma once
++#include "models/common/window.h"
++#include <charconv>
++#include <cstdlib>
++#include <string_view>
++
++// Lab only. Map standalone timestamp headings onto the actual sampling plan.
++// User-delimited beats and structured JSON keep upstream precedence.
++namespace tela::models::magi2::studio_time {
++using sv = std::string_view;
++inline sv strip(sv v) {
++  const auto a = v.find_first_not_of(" \r\n\t");
++  return a == sv::npos ? sv{} : v.substr(a, v.find_last_not_of(" \r\n\t") - a + 1);
++}
++inline bool eat(sv& v, sv item) {
++  if (!v.starts_with(item)) return false;
++  v = strip(v.substr(item.size()));
++  return true;
++}
++inline bool number(sv& v, double& n) {
++  if (v.empty() || v.front() < '0' || v.front() > '9') return false;
++  const auto r = std::from_chars(v.data(), v.data() + v.size(), n, std::chars_format::fixed);
++  if (r.ec != std::errc{} || !std::isfinite(n) || n < 0 || n > 3600) return false;
++  v = strip(v.substr(static_cast<std::size_t>(r.ptr-v.data())));
++  return true;
++}
++inline bool unit(sv& v) {
++  return eat(v, "秒") || eat(v, "seconds") || eat(v, "second") || eat(v, "sec") || eat(v, "s");
++}
++inline bool heading(sv line, double& a, double& b) {
++  if (line.size()>64 || !number(line,a)) return false;
++  unit(line);
++  if (!(eat(line,"—") || eat(line,"–") || eat(line,"-") || eat(line,"~") || eat(line,"至") || eat(line,"～"))) return false;
++  if (!number(line,b) || !unit(line) || b<=a) return false;
++  if (!eat(line,"：")) eat(line,":");
++  return line.empty();
++}
++inline bool global_note(sv l) {
++  for (const sv prefix : {"全程一镜到底","全片一镜到底","全局要求","全局设定","摄影要求","摄影采用","镜头要求",
++      "全程保持","音效要求","声音采用","音频要求","负面提示词","全局限制","禁止切镜",
++      "Global:","Global instructions:","Camera style:","Negative prompt:","Sound design:"})
++    if (l.starts_with(prefix)) return true;
++  return false;
++}
++inline std::string stamp(double secs) {
++  const auto n=static_cast<int>(std::lround(std::max(0.0,secs)*1000));
++  std::string t=std::to_string(n/1000);
++  if (const int frac=n%1000; frac) {
++    t+='.'; t+=std::to_string(1000+frac).substr(1);
++    while (t.ends_with('0')) t.pop_back();
++  }
++  return t;
++}
++
++// When automatic fitting leaves a nearly redundant tail window, select
++// the smallest span that keeps the number of windows, the overlap target,
++// and the requested time coverage. Never enlarge the fitted window.
++// MAGI-2 uses 4 pixel frames per time point, with a distinct first frame.
++struct Choice { int width; int overlap; };
++inline Choice balance(int total, int width, int count, int stride, int last_new, double fps, int min_width) {
++  if (count<2 || total<=width || min_width<2 || width<=min_width || stride<=0 || last_new<=0 ||
++      last_new*2>=stride || !std::isfinite(fps) || fps<=0) return {};
++  // Aim for 1.6 s of common motion. Clamp to a quarter to a third of
++  // the new window, with four time points minimum where available.
++  const int common=static_cast<int>(std::lround(fps*1.6/4.0));
++  for(int len=std::max(min_width, total/count);len<width;++len) {
++    const int shared=std::max({4,len/4,std::min(common,len/3)});
++    const int step=len-shared;
++    if(step<=0) continue;
++    const int tail=total-len-(count-2)*step;
++    if(tail>step) continue;
++    if(tail<=0 || tail*4<step*3 || tail<=last_new) return {};
++    return {len,shared};
++  }
++  return {};
++}
++inline window::PromptBeats split(sv text, const window::Plan& plan, const window::Quantum& q,
++                                  double fps, double seconds) {
++  text=strip(text);
++  if (!plan.is_windowed() || text.empty() || text.size()>65536 || plan.windows.size()>1024 ||
++      text.starts_with('{') || text.starts_with('[') || text.find('|')!=sv::npos ||
++      !std::isfinite(fps) || fps<=0 || !std::isfinite(seconds) || seconds<=0 || q.stride_tokens<=0) return {};
++  struct Beat { double a,b; std::size_t begin,body,end; };
++  std::vector<Beat> parts;
++  std::size_t foot=text.size();
++  for (std::size_t start=0;start<text.size();) {
++    const auto end=std::min(text.size(),text.find('\n',start));
++    const auto line=strip(text.substr(start,end-start));
++    double a{},b{};
++    if (heading(line,a,b)) {
++      if (foot!=text.size() || parts.size()>=512 || (!parts.empty() && std::abs(parts.back().b-a)>.001)) return {};
++      if (!parts.empty()) parts.back().end=start;
++      parts.push_back({a,b,start,std::min(end+1,text.size()),text.size()});
++    } else if (!parts.empty() && foot==text.size() && global_note(line)) {
++      foot=start; parts.back().end=foot;
++    }
++    start=end+1;
++  }
++  if (parts.size()<2 || parts[0].a!=0 || std::abs(parts.back().b-seconds)>0.5/fps+.001) return {};
++  for (auto& p:parts) if (p.body>=p.end || strip(text.substr(p.body,p.end-p.body)).empty()) return {};
++  const bool zh=text.substr(parts[0].begin,parts[0].body-parts[0].begin).find("秒")!=sv::npos;
++  auto intro=strip(text.substr(0,parts.front().begin));
++  // Remove a redundant whole-clip duration only if it matches exactly.
++  sv candidate=intro; double stated{};
++  if (number(candidate,stated) && std::abs(stated-seconds)<.001 && unit(candidate) &&
++      (eat(candidate,"，") || eat(candidate,","))) intro=candidate;
++  const auto notes=strip(text.substr(foot));
++  window::PromptBeats out{};
++  out.beat_count=static_cast<int>(parts.size());
++  std::size_t bytes=0;
++  for (std::size_t wi=0;wi<plan.windows.size();++wi) {
++    const auto& win=plan.windows[wi];
++    const double start=double(win.video_begin/q.stride_tokens)*q.stride_frames/fps;
++    const double stop=std::min(seconds,start+double(q.base_frames+
++                     (win.video_len-q.base_tokens)/q.stride_tokens*q.stride_frames)/fps);
++    const double finish=wi+1==plan.windows.size()?seconds:stop;
++    if (start>=finish) return {};
++    std::string local(intro);
++    int count=0;
++    for (const auto& p:parts) {
++      const double a=std::max(start,p.a),b=std::min(finish,p.b);
++      if (b-a<.5/fps) continue;
++      if (!local.empty()) local+="\n\n";
++      local+=stamp(a-start)+(zh?"—":"-")+stamp(b-start)+(zh?"秒\n":"s\n");
++      local+=strip(text.substr(p.body,p.end-p.body)); ++count;
++    }
++    if (!count) return {};
++    if (!notes.empty()) {local+="\n\n";local+=notes;}
++    bytes+=local.size();
++    if (bytes>4u*1024u*1024u) return {};
++    out.texts.push_back(std::move(local));
++  }
++  out.split_active=true;
++  return out;
++}
++} // namespace tela::models::magi2::studio_time
+diff --git a/native/src/models/magi2/studio_vram.h b/native/src/models/magi2/studio_vram.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/studio_vram.h
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include <algorithm>
++#include <charconv>
++#include <cstddef>
++#include <optional>
++#include <string_view>
++
++namespace tela::models::magi2::studio_vram {
++inline constexpr std::size_t mib = std::size_t{1} << 20;
++
++// Lower only the weight cache ceiling. The native host memory, commit and
++// WDDM checks must still run even when the workbench suggests a limit.
++inline std::optional<std::size_t> pin_cap(std::optional<std::size_t> budget, std::string_view value) noexcept {
++  if (value.empty()) return budget;
++  unsigned mb = 0;
++  const auto end = value.data() + value.size();
++  const auto result = std::from_chars(value.data(), end, mb);
++  if (result.ec != std::errc{} || result.ptr != end || mb == 0 || mb > 1048576) return budget;
++  return std::min(budget.value_or(mb * mib), mb * mib);
++}
++
++constexpr std::size_t left(std::size_t bytes, std::size_t cost) noexcept {
++  return bytes > cost ? bytes - cost : 0;
++}
++
++// Same desktop hysteresis and emergency floor as the compatibility engine.
++struct CacheGuard {
++  std::size_t target, floor;
++  constexpr std::size_t trigger() const noexcept {
++    if (target <= floor) return floor;
++    return target - std::min({target / 16, 128 * mib, (target - floor) / 2});
++  }
++  constexpr bool confirm(std::size_t free) const noexcept {
++    return free >= floor && free < trigger();
++  }
++  constexpr bool rebalance(std::size_t free, std::size_t weights) const noexcept {
++    return free < floor || (weights && free < trigger());
++  }
++  constexpr std::size_t smaller_budget(std::size_t current, std::size_t free) const noexcept {
++    const auto deficit = left(target, free);
++    return deficit ? left(left(current, deficit), 128 * mib) : current / 2;
++  }
++  // Pool and live_pool already include the Studio floor. Cross-check against
++  // the driver reading without subtracting the display reserve a second time.
++  constexpr std::size_t weight_limit(std::size_t pool, std::size_t work, std::size_t live_pool,
++                                     std::size_t free, std::size_t cap) const noexcept {
++    return std::min(cap, left(std::min({left(pool, work), live_pool, left(free, target)}), 128 * mib));
++  }
++};
++
++// Requested maximum for expert batches. Only exact strings are accepted.
++constexpr int expert_request(std::string_view value) noexcept {
++  return value == "1024" ? 1024 : value == "2048" ? 2048 :
++         value == "4096" ? 4096 : value == "8192" ? 8192 : 0;
++}
++
++constexpr int smaller_expert_request(int request, int rows) noexcept {
++  if (request <= 1024 || rows <= 1024) return 0;
++  int n = request / 2;
++  while (n > 1024 && n >= rows) n /= 2;
++  return n;
++}
++
++struct Chunks { int tokens, experts; };
++constexpr Chunks chunks(std::size_t free, int rows, int tokens, int experts, int attempt,
++                        int request = 0, bool auto_budget = true) noexcept {
++  const int limit = attempt >= 2 ? 256 : attempt == 1 ? 512 :
++      (free <= 8192 * mib || rows >= 65536) ? 1024 :
++      (free <= 16384 * mib || rows >= 24576) ? 2048 : 4096;
++  // Retain the current dense batch. Emergency retries always win.
++  if (request > 0 && attempt == 0)
++    return {auto_budget ? std::min(tokens, limit) : tokens, std::min(request, rows)};
++  return {std::min(tokens, limit), std::min(experts, limit)};
++}
++}  // namespace tela::models::magi2::studio_vram
+diff --git a/native/src/models/magi2/window_layers.h b/native/src/models/magi2/window_layers.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_layers.h
+@@ -0,0 +1,65 @@
++#pragma once
++
++#include "core/log.h"
++#include "models/common/observer.h"
++
++#include <algorithm>
++#include <cstddef>
++#include <exception>
++#include <format>
++
++namespace tela::models::magi2::studio {
++
++// Only forward actual DiT submissions. The sampler's synchronized step
++// events and previews are independent and remain authoritative for completion.
++class WindowLayers final : public model::StepObserver {
++ public:
++  WindowLayers(bool enabled, std::size_t windows, int steps, int seq_steps, int layers)
++      : steps_(steps), layers_(layers) {
++    if (!enabled || windows < 2 || windows > 1024 || steps < 1 || steps > 999 ||
++        layers < 1 || layers > 9999) return;
++    windows_ = static_cast<int>(windows);
++    sequential_ = std::clamp(seq_steps, 0, steps);
++  }
++
++  bool enabled() const noexcept { return windows_ != 0; }
++
++  void begin(std::size_t wi, int step) noexcept {
++    current_ = false;
++    if (wi >= static_cast<std::size_t>(windows_) || step < 0 || step >= steps_) return;
++    const int index = static_cast<int>(wi);
++    // The first phase iterates windows then steps, the second steps then
++    // windows. Both share the same monotonic work index across the boundary.
++    const int unit = step < sequential_ ? index * sequential_ + step : step * windows_ + index;
++    if (unit < unit_) return;
++    if (unit != unit_) last_layer_ = 0;
++    unit_ = unit;
++    win_ = index + 1;
++    step_ = step + 1;
++    current_ = true;
++  }
++
++  void on_block(const model::BlockEvent& ev) override {
++    // CFG branches and higher-order samplers can revisit the same layer
++    // several times within one step. Do not restart its counter each time.
++    if (!current_ || ev.step != step_ || ev.total_steps != steps_ || ev.total_blocks != layers_ ||
++        ev.block <= last_layer_ || ev.block > layers_) return;
++    last_layer_ = ev.block;
++    try {
++      write_stderr_locked(std::format("@TELA_WINDOW {} {} {} {} {} {} {} {}\n",
++                                      step_ <= sequential_ ? "seq" : "mix", win_, windows_, step_,
++                                      sequential_, unit_, ev.block, layers_));
++    } catch (const std::exception&) {
++      // Failure to format a progress message must not interrupt inference.
++      windows_ = 0;
++      current_ = false;
++    }
++  }
++
++ private:
++  int windows_ = 0, steps_, sequential_ = 0, layers_;
++  int unit_ = -1, win_ = 0, step_ = 0, last_layer_ = 0;
++  bool current_ = false;
++};
++
++}  // namespace tela::models::magi2::studio
+diff --git a/native/src/models/magi2/window_preview.h b/native/src/models/magi2/window_preview.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_preview.h
+@@ -0,0 +1,100 @@
++#pragma once
++
++#include "models/magi2/studio_bridge.h"
++#include "models/magi2/window_preview_frames.h"
++
++namespace tela::models::magi2::studio {
++
++class WindowPreview final : public model::StepObserver {
++ public:
++  WindowPreview(std::size_t windows, int steps, int channels, int times, int width, int height)
++      : times_(times), w_(width), h_(height), pixels_(std::size_t(width) * height) {
++    if (windows < 2 || windows > 1024 || channels != 48 || times < 1 ||
++        width < 1 || height < 1 || width > 192 || height > 192 || !enabled()) return;
++    total_ = static_cast<int>(windows);
++    first_ = preview_first(steps);
++    if (active()) write_stderr_locked("[magi2] window preview enabled\n");
++  }
++
++  bool active() const { return first_ > 0; }
++
++  void begin(std::size_t wi, int start, int owned, int length, const float* carry) {
++    win_ = static_cast<int>(wi) + 1;
++    slice_ = frames::partial(start, owned, length, win_ - 1);
++    carry_ = carry;
++  }
++
++  model::StepAction on_step_x0(const model::StepEvent& ev) override {
++    const auto& s = slice_;
++    if (!frames::due(first_, ev.step, ev.total_steps) || !ev.is_device || !ev.video_x0 ||
++        !carry_ || s.count < 1 || ev.channels != 48 || ev.video_w != w_ || ev.video_h != h_ ||
++        ev.video_t != s.end - s.begin) return model::StepAction::continue_;
++    auto* stream = static_cast<cudaStream_t>(ev.cuda_stream);
++    // The pinned overlap is already available in carry_. Read only new time
++    // slices from the current window. Never allocate another device tensor.
++    std::vector<float> host;
++    try {
++      const std::size_t pitch = pixels_ * sizeof(float);
++      host.resize(pixels_ * s.count * 48u);
++      for (int i = 0; i < s.count; ++i) {
++        const int t = s.time(s.offset + i) - s.begin;
++        CUDA_CHECK(cudaMemcpy2DAsync(host.data() + i * pixels_, s.count * pitch,
++                                     ev.video_x0 + t * pixels_, ev.video_t * pitch, pitch, 48,
++                                     cudaMemcpyDeviceToHost, stream));
++      }
++      gpu::sync_download(stream);
++      publish("seq", win_, ev.step, s, carry_, nullptr, host.data(), s.count, true);
++    } catch (const std::exception&) {
++      gpu::drain_teardown(stream);
++      disable();
++    }
++    return model::StepAction::continue_;
++  }
++
++  void blend(std::size_t wi, int step, int last, int start, int length,
++             const float* accum, const float* weights, const float* current) {
++    // The final window is followed immediately by a normalized full pass.
++    if (!frames::due(first_, step, last) || wi + 1 == std::size_t(total_)) return;
++    const int index = static_cast<int>(wi);
++    const auto s = frames::partial(start, start, length, index);
++    try {
++      publish("mix", index + 1, step, s, accum, weights, current, length, false);
++    } catch (const std::exception&) { disable(); }
++  }
++
++  void full(int step, int last, const float* merged) {
++    if (!frames::due(first_, step, last)) return;
++    try {
++      publish("full", total_, step, frames::complete(times_), nullptr, nullptr, merged, times_, false);
++    } catch (const std::exception&) { disable(); }
++  }
++
++ private:
++  void disable() {
++    first_ = 0;
++    write_stderr_locked("[magi2] window preview unavailable, continuing render\n");
++  }
++
++  void publish(std::string_view phase, int win, int step, const frames::Slice& s, const float* prefix,
++               const float* weights, const float* current, int length, bool packed) {
++    std::vector<std::uint8_t> rgb;
++    rgb.reserve(pixels_ * s.size() * 3u);
++    for (int i = 0; i < s.offset; ++i) {
++      const int t = s.time(i);
++      frames::append(rgb, prefix, times_, t, pixels_, weights ? weights[t] : 1.f);
++    }
++    for (int i = s.offset; i < s.size(); ++i)
++      frames::append(rgb, current, length, packed ? i - s.offset : s.time(i) - s.begin, pixels_);
++    write_stderr_locked(std::format(
++        "[magi2.preview] step={} width={} height={} frames={} mode=latent rev={} win={} total={} stage={} offset={} count={} rgb={}\n",
++        step, w_, h_, s.size(), ++revision_, win, total_, phase, s.offset, s.count, base64::encode(rgb)));
++  }
++
++  int times_, w_, h_;
++  std::size_t pixels_;
++  int first_ = 0, total_ = 0, win_ = 0, revision_ = 0;
++  frames::Slice slice_{};
++  const float* carry_ = nullptr;
++};
++
++}  // namespace tela::models::magi2::studio
+diff --git a/native/src/models/magi2/window_preview_frames.h b/native/src/models/magi2/window_preview_frames.h
+new file mode 100644
+--- /dev/null
++++ b/native/src/models/magi2/window_preview_frames.h
+@@ -0,0 +1,52 @@
++#pragma once
++
++#include "models/magi2/preview_color.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace tela::models::magi2::studio::frames {
++
++inline bool due(int first, int step, int last) {
++  return first > 0 && step >= first && step <= last && (step == last || (step - first) % 2 == 0);
++}
++
++// A sample is always in [begin,end). Include both endpoints when possible.
++inline int time_at(int begin, int end, int i, int count) {
++  return count <= 1 ? begin : begin + static_cast<int>(
++      (std::int64_t(i) * (end - begin - 1) + (count - 1) / 2) / (count - 1));
++}
++
++struct Slice {
++  int begin, split, end, offset, count;
++  int size() const { return offset + count; }
++  int time(int i) const {
++    return i < offset ? time_at(0, split, i, offset) : time_at(split, end, i - offset, count);
++  }
++};
++
++// In the sequential pass the pinned prefix belongs to the preceding window.
++// In the blend pass the new prediction takes over at its own left edge.
++inline Slice partial(int begin, int owned, int length, int index) {
++  const int end = begin + length;
++  const int split = std::clamp(owned, begin, end);
++  return {begin, split, end, std::min({40, split, index * 8}), std::min(8, end - split)};
++}
++
++inline Slice complete(int times) {
++  return {0, 0, times, 0, std::min(48, times)};
++}
++
++// Match the single-window 48-channel CTHW view. Only convert selected frames.
++inline void append(std::vector<std::uint8_t>& rgb, const float* data, int times, int t,
++                   std::size_t pixels, float weight = 1.f) {
++  const std::size_t plane = std::size_t(times) * pixels;
++  const std::size_t base = rgb.size();
++  rgb.resize(base + 3 * pixels);
++  preview_color::project(rgb.data() + base, data + std::size_t(t) * pixels, plane, pixels, weight);
++}
++
++}  // namespace tela::models::magi2::studio::frames
+diff --git a/native/src/models/magi2/windowed.cpp b/native/src/models/magi2/windowed.cpp
+--- a/native/src/models/magi2/windowed.cpp
++++ b/native/src/models/magi2/windowed.cpp
+@@ -5,11 +5,14 @@
+ #include "core/cuda_raii.h"
+ #include "core/log.h"
+ #include "core/pinned_uploader.h"
++#include "core/scope_guard.h"
+ #include "gpu/memory_plan.h"
+ #include "models/magi2/kernels/ops.h"
+ #include "models/magi2/options.h"
+ #include "models/magi2/sampling.h"
+ #include "models/magi2/vram_plan.h"
++#include "models/magi2/window_layers.h"
++#include "models/magi2/window_preview.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -376,7 +379,17 @@
+     }
+   };
+ 
+-  auto run_dit_step = [&](const PreparedWindow& pw, const window::Span& sp, window::PinSpan pin_v,
++  studio::WindowLayers layer_progress(studio::enabled(), num_windows, eff_steps, seq_steps, cfg.num_layers);
++  const bool report_layers = layer_progress.enabled();
++  if (report_layers) req.dit->set_observer(&layer_progress);
++  ScopeGuard detach_layers([&] {
++    if (report_layers) {
++      req.dit->set_observer(nullptr);
++      req.dit->set_step_context(0, 0);
++    }
++  });
++
++  auto run_dit_step = [&](std::size_t wi, const PreparedWindow& pw, const window::Span& sp, window::PinSpan pin_v,
+                           window::PinSpan pin_a, bool is_uncond, const float* x_vid_src, const float* x_aud_src,
+                           float* v_vid_out, float* v_aud_out, float sigma_v, int step_idx, int step_count,
+                           std::uint64_t skip_layer_mask) {
+@@ -418,6 +431,10 @@
+     fwd.pin_video_end = pin_v.end;
+     fwd.pin_audio_begin = pin_a.begin;
+     fwd.pin_audio_end = pin_a.end;
++    if (report_layers) {
++      layer_progress.begin(wi, step_idx);
++      req.dit->set_step_context(step_idx + 1, step_count);
++    }
+     req.dit->forward(fwd, stream);
+ 
+     tela::magi2::ops::unpatchify_video(d_v_vid_rows, v_vid_out, v_ch, win_t, req.lat_h, req.lat_w, v_ch, stream);
+@@ -467,6 +484,7 @@
+ 
+   WindowedSamplingResult result{};
+   result.step_ms.reserve(static_cast<std::size_t>(eff_steps));
++  studio::WindowPreview preview(num_windows, eff_steps, v_ch, req.lat_t, req.lat_w, req.lat_h);
+ 
+   if (seq_steps > 0) {
+     Schedule seq_sched{};
+@@ -595,7 +613,7 @@
+           x_vid_src = d_vid_eval;
+         }
+ 
+-        run_dit_step(pw, sp, pin_v, pin_a, is_uncond, x_vid_src, ev.x_aud, ev.v_vid_out, ev.v_aud_out, ev.sigma_v,
++        run_dit_step(wi, pw, sp, pin_v, pin_a, is_uncond, x_vid_src, ev.x_aud, ev.v_vid_out, ev.v_aud_out, ev.sigma_v,
+                      ev.step, eff_steps, ev.skip_layer_mask);
+ 
+         if (seq_steps < eff_steps && cur_step == seq_steps - 1 && ev.branch == EvalBranch::cond) {
+@@ -647,6 +665,13 @@
+       sreq.audio_shift = req.audio_shift;
+       sreq.step_cache = (seq_steps == eff_steps) ? req.attention : plan::Settings{};
+       sreq.cancel_flag = req.cancel_flag;
++      if (preview.active()) {
++        preview.begin(wi, sp.video_begin, owned_v, win_t, carry_v_global.data());
++        sreq.video_t = win_t;
++        sreq.video_w = req.lat_w;
++        sreq.video_h = req.lat_h;
++        sreq.observer = &preview;
++      }
+ 
+       run_sampling_loop(sreq, sampler_arena, eval_velocity, on_win_step, stream);
+ 
+@@ -678,6 +703,7 @@
+       owned_a = std::max(owned_a, sp.audio_begin + win_a);
+     }
+ 
++    if (seq_steps == eff_steps) preview.full(eff_steps, eff_steps, carry_v_global.data());
+     result.step_ms.insert(result.step_ms.end(), phase1_step_ms.begin(), phase1_step_ms.end());
+   }
+ 
+@@ -758,7 +784,7 @@
+         std::fill_n(raw_t_h.data() + win_n_video + win_a, pw.mperm.total_rows - win_n_video - win_a, 0.0f);
+         stage.upload(d_raw_t, raw_t_h.data(), static_cast<std::size_t>(pw.mperm.total_rows) * sizeof(float), stream);
+ 
+-        run_dit_step(pw, sp, {}, {}, false, d_vid_lat, d_aud_lat, d_v_vid_lat, d_v_aud_lat, sv, step, eff_steps, 0u);
++        run_dit_step(wi, pw, sp, {}, {}, false, d_vid_lat, d_aud_lat, d_v_vid_lat, d_v_aud_lat, sv, step, eff_steps, 0u);
+ 
+         model::steps::velocity_to_x0(d_vid_lat, d_v_vid_lat, has_base_v_mask ? d_clean_vid : nullptr,
+                                      has_base_v_mask ? d_mask_vid : nullptr, win_v_elems, sv, stream);
+@@ -784,10 +810,13 @@
+                                                    window::LatentLayout::c_t_hw);
+           if (std::isfinite(ov)) max_ov_l1 = std::max(max_ov_l1, ov);
+         }
++        preview.blend(wi, step + 1, eff_steps, sp.video_begin, win_t,
++                      acc_x0_v.data(), wsum_v.data(), x0_v_w.data());
+         prev_x0_v_w.swap(x0_v_w);
+       }
+ 
+       window::normalize_accum(acc_x0_v.data(), req.lat_t, wsum_v, v_ch, hw, window::LatentLayout::c_t_hw);
++      preview.full(step + 1, eff_steps, acc_x0_v.data());
+       if (win_a > 0) {
+         window::normalize_accum(acc_x0_a.data(), req.n_audio, wsum_a, a_ch, 1, window::LatentLayout::t_c);
+       }
+diff --git a/native/src/models/qwen3vl/weights.cpp b/native/src/models/qwen3vl/weights.cpp
+--- a/native/src/models/qwen3vl/weights.cpp
++++ b/native/src/models/qwen3vl/weights.cpp
+@@ -2057,8 +2057,6 @@
+                                             : "native_data_free_clip")},
+   };
+   if (has_smooth) meta.emplace_back("act_scales", act_path.filename().string());
+-  if (const auto it = file.metadata().find("minimax_h3_te"); it != file.metadata().end())
+-    meta.emplace_back("minimax_h3_te", it->second);
+ 
+   SafetensorsStreamWriter writer(out_path, specs, meta);
+   for (const std::string& name : visual_names) write_host_view(writer, file, name);
+@@ -2237,8 +2235,6 @@
+       {"weight_scale_search", search_4over6 ? "4over6" : "absmax"},
+       {"embed_dtype", "I8"}, {"vision_dtype", "BF16"},
+   };
+-  if (const auto it = src.metadata().find("minimax_h3_te"); it != src.metadata().end())
+-    meta.emplace_back("minimax_h3_te", it->second);
+ 
+   SafetensorsStreamWriter writer(out_path, specs, meta);
+   write_embed_i8(src, cfg, embed_meta, writer, true);
+diff --git a/native/src/plan/cache.cu b/native/src/plan/cache.cu
+--- a/native/src/plan/cache.cu
++++ b/native/src/plan/cache.cu
+@@ -10,7 +10,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
+-#include <format>
++#include "core/host_format.h"
+ #include <limits>
+ #include <stdexcept>
+ #include <string>
+@@ -151,7 +151,7 @@
+     const int fit = (cap > b_bytes && next_slot_bytes > 0)
+                         ? static_cast<int>(std::min<std::size_t>(std::size_t(blocks), (cap - b_bytes) / next_slot_bytes))
+                         : 0;
+-    log("reuse_cache", std::format("capped blocks={}/{} need_gib={:.2f} cap_gib={:.2f}", fit, blocks,
++    log("reuse_cache", ::tela::host_format("capped blocks={}/{} need_gib={:.2f} cap_gib={:.2f}", fit, blocks,
+                                    double(need) / (1024.0 * 1024.0 * 1024.0),
+                                    double(cap) / (1024.0 * 1024.0 * 1024.0)));
+     if (fit == 0) {
+@@ -300,7 +300,7 @@
+   const std::size_t need = std::size_t(blocks) * next_slot_stride;
+   const std::size_t cap = host_pin_budget_bytes(pinned_ ? pinned_->size() : 0, device_);
+   if (need > cap) {
+-    log("reblock_cache", std::format("disabled need_gib={:.2f} cap_gib={:.2f}",
++    log("reblock_cache", ::tela::host_format("disabled need_gib={:.2f} cap_gib={:.2f}",
+                                      double(need) / (1024.0 * 1024.0 * 1024.0),
+                                      double(cap) / (1024.0 * 1024.0 * 1024.0)));
+     perf::state().note("reblock_cache_disabled", "host_pin_cap");
+diff --git a/native/src/serve/http.cpp b/native/src/serve/http.cpp
+--- a/native/src/serve/http.cpp
++++ b/native/src/serve/http.cpp
+@@ -817,19 +817,6 @@
+     }
+     cli::preflight_validate_options(check_opts, family, sp);
+ 
+-    if (family && std::string_view(family->name) == "h3" && !(sp && sp->is_upscaler)) {
+-        std::vector<std::string_view> views(check_opts.begin(), check_opts.end());
+-        const engine::Options parsed = engine::parse(views);
+-        const float eff_cfg = spec.cfg > 0.0f ? spec.cfg : parsed.cfg_scale;
+-        const std::string_view eff_prompt_neg = !spec.prompt_neg.empty()
+-                                                    ? std::string_view(spec.prompt_neg)
+-                                                    : std::string_view(parsed.prompt_neg);
+-        if (eff_cfg > 1.0f && parse::trim(eff_prompt_neg).empty()) {
+-            throw cli::BadRequest(
+-                "cfg: --cfg > 1.0 requires a non-empty --prompt-neg (negative prompt)",
+-                "prompt_neg", 400, "invalid_value");
+-        }
+-    }
+ }
+ 
+ void Server::apply_http_geometry(cli::RenderSpec& spec,
+diff --git a/native/src/spec/render_spec.cpp b/native/src/spec/render_spec.cpp
+--- a/native/src/spec/render_spec.cpp
++++ b/native/src/spec/render_spec.cpp
+@@ -441,8 +441,8 @@
+ 
+ std::optional<RefKind> classify_media_ext(std::string_view ext) noexcept {
+   static constexpr std::string_view k_img[] = {".png", ".jpg", ".jpeg", ".webp", ".bmp"};
+-  static constexpr std::string_view k_vid[] = {".mp4", ".mov", ".mkv", ".webm", ".avi"};
+-  static constexpr std::string_view k_aud[] = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"};
++  static constexpr std::string_view k_vid[] = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"};
++  static constexpr std::string_view k_aud[] = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"};
+   auto in = [&](auto& xs) { return std::find(std::begin(xs), std::end(xs), ext) != std::end(xs); };
+   if (in(k_img)) return RefKind::image;
+   if (in(k_vid)) return RefKind::video;
+diff --git a/native/src/spec/shots.cpp b/native/src/spec/shots.cpp
+--- a/native/src/spec/shots.cpp
++++ b/native/src/spec/shots.cpp
+@@ -233,9 +233,6 @@
+   const std::string lf_key = role_key(engine::OptionRole::last_frame, family);
+   const std::string base_ff = role_value(base.options, engine::OptionRole::first_frame, family);
+   const std::string base_lf = role_value(base.options, engine::OptionRole::last_frame, family);
+-  const bool target_is_h3 = !(model_spec && model_spec->is_upscaler) &&
+-                            ((!family && policy == SpecMode::local_fs) ||
+-                             (family && std::string_view(family->name) == "h3"));
+ 
+   for (std::size_t i = 0; i < shots.size(); ++i) {
+     const ShotEntry& sh = shots[i];
+@@ -267,18 +264,6 @@
+     if (eff_refs.has_prompt_refs()) check_opts.push_back("prompt-refs=" + prompt_refs_value(eff_refs));
+     if (!dub_source_video(check_opts).empty()) throw BadRequest(tag + "cannot use --dub in --shots", "shots");
+     preflight_validate_options(check_opts, family, model_spec);
+-    if (target_is_h3) {
+-      std::vector<std::string_view> views(check_opts.begin(), check_opts.end());
+-      const engine::Options parsed_opts = engine::parse(views);
+-      const float shot_cfg = sh.has_cfg ? sh.spec.cfg : (base.cfg > 0.0f ? base.cfg : parsed_opts.cfg_scale);
+-      const std::string_view shot_pneg = !sh.spec.prompt_neg.empty()
+-                                             ? std::string_view(sh.spec.prompt_neg)
+-                                             : (!base.prompt_neg.empty() ? std::string_view(base.prompt_neg)
+-                                                                         : std::string_view(parsed_opts.prompt_neg));
+-      if (shot_cfg > 1.0f && parse::trim(shot_pneg).empty())
+-        throw engine::ValidationError(tag + "cfg: --cfg > 1.0 requires a non-empty --prompt-neg (negative prompt)",
+-                                      policy == SpecMode::http_upload ? "prompt_neg" : "prompt-neg");
+-    }
+   }
+   if (policy == SpecMode::local_fs) validate_shot_media_upfront(shots, family);
+ }

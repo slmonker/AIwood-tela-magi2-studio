@@ -16,6 +16,7 @@ let current=null,mode='t2v',locked=false,busyRead=false,closed=false,preview='',
 let workspace=null,restoredOutput='';
 let lastRequest=0,lastFullStatus=0;
 let savedSparkMode=null;
+let temporaryAutoWindow=false;
 const ids=['model','aspect','res','fps','seconds','steps','seed','ram','vram','audio','spark','sparkMode','topk','prompt'];
 const customBudgets={vram:'customVram',ram:'customRam'};
 function readSetting(id){
@@ -88,6 +89,7 @@ function upstreamValues(s=current){
   const resumeEnabled=!!s.upstream.resume&&windowMode==='off'&&sampler!=='unipc'&&$('resumeEnabled').checked;
   return {engine:'upstream',sparkMode:'grouped',sampler,windowMode,
     ...(windowMode==='manual'?{windowFrames:Number($('windowFrames').value),windowOverlap:Number($('windowOverlap').value)}:{}),
+    ...(windowMode!=='off'&&mode==='t2v'&&sampler==='euler'?{windowJoin:$('windowJoin').value}:{}),
     stepCache:windowMode==='off'&&!resumeEnabled?$('stepCache').value:'off',
     resumeEnabled,...(resumeEnabled&&$('resumeId').value?{resumeId:$('resumeId').value}:{})};
 }
@@ -205,6 +207,12 @@ function syncEngine(s){
   for(const id of ['windowMode','windowFrames','windowOverlap','sampler'])$(id).disabled=lockedNow;
   const manual=$('windowMode').value==='manual',unipc=$('sampler').value==='unipc';
   $('manualWindow').hidden=!manual;
+  const joinable=multi&&mode==='t2v'&&$('sampler').value==='euler';
+  const joinMode=$('windowJoin').value;
+  $('joinBox').hidden=!joinable;
+  $('windowJoin').disabled=!joinable||lockedNow;
+  const notes={"joint": "每一步都让相邻窗口共同计算重叠区域。", "warm": "前半程固定部分重叠帧，后半程共同采样。", "pin": "沿用前窗的重叠帧，逐窗生成。", "legacy": "保留引擎默认行为，跳过时间标题识别。"};
+  engineMessage('joinHint',joinable?notes[joinMode]+(joinMode==='legacy'?'':"自动识别单独成行的连续时间段（如 0—2秒），也可用 || 手动分段。"):'');
   $('singleOptions').hidden=multi;
   const allowSave=!multi&&!unipc&&!!info.resume;
   const saveToggle=$('resumeEnabled');
@@ -235,7 +243,7 @@ function syncEngine(s){
   if(caches&&!caches.includes($('stepCache').value))$('stepCache').value='off';
   const {single,max}=engineLimits(s);
   const manualHint='每窗从 33 帧起，按 4 帧递增。重叠填 0 为自动。';
-  const methodHint=manual?manualHint:'自动模式根据显存估算，仅在需要时分窗。';
+  const methodHint=manual?manualHint:temporaryAutoWindow?'手动窗长已覆盖整段视频，本次改用自动分窗。':'自动模式根据显存估算，仅在需要时分窗。';
   const pin=$('sampler').value==='euler'?'':'此采样器分窗时固定衔接帧。';
   engineMessage('windowHint',multi?methodHint+pin+'分窗最长 '+max+' 秒，支持动态预览，暂停 Refiner、断点和采样步缓存。':
     '单窗最长 '+single+' 秒。生成更长视频时请选择自动或手动分窗。');
@@ -255,7 +263,7 @@ function syncEngine(s){
     save?'仅保留最近一个完整采样步，成功后自动清理。取消或失败时会在工作台缓存中保留断点。':
     '可选择一条已保存的断点，继续中断的任务。');
 }
-for(const id of ['windowMode','sampler','stepCache'])$(id).onchange=refreshControls;
+for(const id of ['windowMode','sampler','stepCache','windowJoin'])$(id).onchange=refreshControls;
 for(const id of ['windowFrames','windowOverlap'])$(id).oninput=refreshControls;
 $('resumeEnabled').onchange=()=>{if(!$('resumeEnabled').checked)$('resumeId').value='';refreshControls()};
 $('resumeId').onchange=()=>{if($('resumeId').value)$('resumeEnabled').checked=true;refreshControls()};
@@ -2089,18 +2097,36 @@ $('example').onclick=()=>{if(!$('prompt').value.trim()||confirmStudio('用示例
   $('prompt').value=studioText(sample);
   refMessage='';refreshControls()}};
 $('random').onclick=()=>{$('seed').value=crypto.getRandomValues(new Uint32Array(1))[0]};
+// A change of duration or fps can make the manual span cover the whole clip.
+// Keep both numeric values and restore manual mode when the duration grows.
+function fitWindowToDuration(){
+  const mode=$('windowMode');
+  const fps=Number($('fps').value),total=Math.round(Number($('seconds').value)*fps);
+  const frames=Number($('windowFrames').value);
+  if(!total||!fps||!Number.isInteger(frames)||frames<33||frames%4!==1)return;
+  const tooShort=frames>=windowSpan(fps,total);
+  if(mode.value==='manual'&&tooShort){
+    mode.value='auto';
+    temporaryAutoWindow=true;
+  }else if(mode.value==='auto'&&temporaryAutoWindow&&!tooShort){
+    mode.value='manual';
+    temporaryAutoWindow=false;
+  }
+}
+$('windowMode').addEventListener('input',()=>{temporaryAutoWindow=false});
+for(const id of ['seconds','fps'])$(id).addEventListener('input',fitWindowToDuration);
 $('seconds').addEventListener('input',()=>{longWindowSeconds=null});
 $('topk').addEventListener('input',()=>{compatTopk=null});
 for(const id of [...ids,'expertChunk',...Object.values(customBudgets)])$(id).addEventListener('input',()=>{$('compareNote').hidden=true;refreshControls()});
 $('trySmall').onclick=()=>{
-  $('res').value='360p';$('seconds').value='1';$('fps').value='12.5';
+  $('res').value='360p';$('seconds').value='1';$('fps').value='12.5';fitWindowToDuration();
   $('compareNote').hidden=true;refreshControls();
 };
 $('compare').onclick=()=>{
   const preset={model:'w4',res:'480p',seconds:'10',fps:'25',steps:'16',aspect:'16:9',ram:'32',topk:'0.4'};
   for(const [id,v] of Object.entries(preset))$(id).value=v;
   $('spark').checked=$('audio').checked=true;
-  $('compareNote').hidden=false;refreshControls();
+  fitWindowToDuration();$('compareNote').hidden=false;refreshControls();
 };
 $('check').onclick=()=>start('check');
 $('render').onclick=()=>start('render');
@@ -2119,7 +2145,7 @@ window.modelLibrary.bind(async()=>{
 });
 // Only editable values belong in the draft. Job IDs, progress, transfer
 // operations, dialogs, output-directory edits and temporary URLs never do.
-const draftFields=[...ids,'expertChunk',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap',
+const draftFields=[...ids,'expertChunk',...Object.values(customBudgets),'windowMode','windowFrames','windowOverlap','windowJoin',
   'sampler','fitqSampler','stepCache','resumeEnabled','resumeId','lora','loraStrength','refiner',
   'refinerSource','refinerModel','refinerScale','refinerNoise','rtxAuto','rtxRefiner','refPath','audioRefPath'];
 const draftPanels=['samplingPanel','details','pathsPanel'];
@@ -2137,7 +2163,7 @@ function captureWorkspace(keep){
     output:outputUrls.has(preview)?preview:'',animation:{...previewChoice},rememberedFps,
     first:pending?keep(pending):null,last:lastPending?keep(lastPending):null,
     refs:refs.map(item),sound:audioRef?item(audioRef):null,
-    previousAudio,referenceOutput,explicitSpark,savedStepCache,savedRefiner,compatTopk,longWindowSeconds};
+    previousAudio,referenceOutput,explicitSpark,savedStepCache,savedRefiner,compatTopk,longWindowSeconds,temporaryAutoWindow};
 }
 function applyWorkspace(data,resolveFile){
   const fields=data.fields||{};
@@ -2166,6 +2192,7 @@ function applyWorkspace(data,resolveFile){
   if(Array.from($('stepCache').options).some(o=>o.value===data.savedStepCache))savedStepCache=data.savedStepCache;
   if(Array.from($('topk').options).some(o=>o.value===data.compatTopk))compatTopk=data.compatTopk;
   if(Number.isInteger(data.longWindowSeconds)&&data.longWindowSeconds<=120)longWindowSeconds=data.longWindowSeconds;
+  temporaryAutoWindow=data.temporaryAutoWindow===true&&$('windowMode').value==='auto';
   const desired=['i2v','r2v','t2v'].includes(data.mode)?data.mode:'t2v';
   // Audio validation uses reference mode, including when returning to a
   // different tab with a previously selected reference still attached.

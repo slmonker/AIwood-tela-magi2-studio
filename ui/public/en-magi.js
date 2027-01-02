@@ -1,5 +1,17 @@
 // Dynamic Studio labels. Model paths, prompt text and job parameters are kept in their original form.
 globalThis.studioLexicon.add({
+  "分窗衔接": "Window continuity",
+  "逐步联合采样": "Joint sampling at every step",
+  "先固定再联合": "Fixed prefix, then joint sampling",
+  "固定前窗": "Fixed prefix",
+  "沿用原版逻辑": "Original behavior",
+  "自动识别单独成行的连续时间段（如 0—2秒），也可用 || 手动分段。": "Consecutive time ranges on separate lines (e.g. 0–2s) are matched to each window. Use || for manual prompts.",
+  "每一步都让相邻窗口共同计算重叠区域。": "Adjacent windows jointly predict the overlap at every step.",
+  "前半程固定部分重叠帧，后半程共同采样。": "Some overlap frames stay fixed in the first half. Both windows sample them together in the second half.",
+  "沿用前窗的重叠帧，逐窗生成。": "Keep overlap frames from the preceding window and generate in order.",
+  "保留引擎默认行为，跳过时间标题识别。": "Keep engine defaults and skip time-heading detection.",
+  "无效的分窗衔接方式。": "Invalid window continuity mode.",
+  "手动窗长已覆盖整段视频，本次改用自动分窗。": "The manual window covers this entire clip. Using automatic windows for now. ",
   "请添加首帧，或点击交换将尾帧移到首帧。": "Add a first frame or use Swap to move the last image into the first slot.",
   "当前模型仅支持首帧。": "This model only supports a first frame.",
   "请为首帧和尾帧选择图片文件。": "Use image files for the first and last frames.",
@@ -395,6 +407,8 @@ globalThis.studioLexicon.add({
   "。实际占用随画幅和精修模型变化。": ". Actual usage depends on the aspect ratio and Refiner model.",
   "傍晚，柔和的光线穿过树梢，背景里传来风声。": "At dusk, soft light filters through the treetops. Wind rustles in the background."
 }, [
+  [/^自动分窗 · (\d+) 帧调整为 (\d+) 帧 · 重叠设置 (\d+) 帧 · (\d+) 窗$/, 'Auto windows · $1 → $2 frames · Overlap setting $3 frames · $4 windows'],
+  [/^时间提示词 · (\d+) 段动作分配至 (\d+) 窗$/, 'Timed prompts · $1 cues in $2 windows'],
   [/^当前模型最多可选 (\d+) 张图片和 1 段视频。请移除多余素材或更换模型。$/, 'This model accepts up to $1 images and 1 video. Remove extra files or switch models.'],
   [/^当前模型最多支持 (\d+) 张图片和 1 段视频。可只选视频。$/, 'Use up to $1 images and 1 video, or just a video.'],
   // Keep prompt references contiguous, including in titles and validation errors.

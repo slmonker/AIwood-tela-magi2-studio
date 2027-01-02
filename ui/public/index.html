@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TELA Studio · MAGI-2 Refiner</title><link rel="stylesheet" href="/magi.css?v=moe0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
+<title>TELA Studio · MAGI-2 Refiner · v0.6.4</title><link rel="stylesheet" href="/magi.css?v=moe0102a"><link rel="stylesheet" href="/library.css?v=refiner3">
 <link rel="stylesheet" href="/language.css?v=lang0101">
 </head><body>
 <header><div class="bar">
@@ -162,6 +162,12 @@
     <div class="grid two" id="manualWindow" hidden>
      <label>每窗帧数<input id="windowFrames" type="number" min="33" step="4" value="49" autocomplete="off" aria-describedby="windowHint engineIssue"></label>
      <label>重叠帧数<input id="windowOverlap" type="number" min="0" step="4" value="0" autocomplete="off" aria-describedby="windowHint engineIssue"></label>
+    </div>
+    <div id="joinBox" hidden>
+     <label>分窗衔接<select id="windowJoin" autocomplete="off" aria-describedby="joinHint">
+      <option value="joint" selected>逐步联合采样</option><option value="warm">先固定再联合</option><option value="pin">固定前窗</option><option value="legacy">沿用原版逻辑</option>
+     </select></label>
+     <p class="sub" id="joinHint"></p>
     </div>
     <p class="sub" id="windowHint"></p>
     <div id="singleOptions">
@@ -417,6 +423,6 @@
 </dialog>
 <div id="dropOverlay" hidden><span id="dropLabel"></span></div>
 <script src="/language.js?v=lang0101"></script>
-<script src="/en-service.js?v=moe0102a"></script><script src="/en-magi.js?v=frames50a"></script><script src="/en-page.js?v=moe0102a"></script>
-<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=moe0102a"></script></body></html>
+<script src="/en-service.js?v=moe0102a"></script><script src="/en-magi.js?v=studio064-r1"></script><script src="/en-page.js?v=moe0102a"></script>
+<script src="/library.js?v=lang0101"></script><script src="/workspace.js?v=frames50a"></script><script src="/prompt-split.js?v=split0101"></script><script src="/budget.js?v=frames50a"></script><script src="/magi.js?v=studio064-r1"></script></body></html>
 

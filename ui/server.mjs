@@ -132,7 +132,7 @@ const server = http.createServer(async (req, res) => {
     if(req.headers.host!==expected||(req.headers.origin && req.headers.origin!=='http://'+expected)||
        (req.headers['sec-fetch-site'] && !['none','same-origin'].includes(req.headers['sec-fetch-site'])))return safeJson(res,403,{error:'仅允许本机工作台访问'});
     const url=new URL(req.url||'/','http://'+expected);
-    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',root:ROOT});
+    if(url.pathname==='/api/edition')return safeJson(res,200,{edition:'TELA-MAGI2-RTX',version:'0.6.4',root:ROOT});
     if(url.pathname==='/api/magi/status'&&req.method==='GET'){
       const result=await magi.status(url.searchParams.has('refresh'));
       return safeJson(res,200,{...result,transferVersion:1,transfer:transfer.get()});

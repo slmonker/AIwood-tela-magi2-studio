@@ -4,9 +4,9 @@
 
 在 Windows 上用 NVIDIA 显卡本地生成 MAGI-2 视频。工作台提供中英文界面，支持文生视频、图生视频、音视频参考、长视频分窗、双盘读取和精修。
 
-**2027.01.02 更新**　[专家分块与显存估算](#专家分块) · [首尾帧与多图参考](#首尾帧与多图参考)
+**R4 更新**　[单窗显存优化、分窗衔接和时间段提示词](#r4-单窗与分窗) ·　[专家分块与显存估算](#专家分块) · [首尾帧与多图参考](#首尾帧与多图参考)
 
-**[下载 Windows x64 普通版 · 141.6 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02/AIwood-tela-magi2-studio-Windows-x64-20270102.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**[下载 Windows x64 普通版 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
 **[RTX 20 系实验版 · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　仅支持 W4A8、INT8，使用独立端口 3075。未包含 RTX 补帧和 VOVR 组件。尚未在 20 系真卡上验证完整出片。RTX 30 / 40 / 50 系请下载上方普通版。
 
@@ -47,6 +47,22 @@
   </tr>
 </table>
 
+## R4 单窗与分窗
+
+主推理引擎升级到 [Tela v0.6.4](https://github.com/sfumato-ai/tela/releases/tag/v0.6.4)。兼容引擎沿用上一版，工作台按模型自动选择。
+
+- **单窗显存**　不同计算阶段可以共用一部分临时显存。桌面和预览的预留策略保持不变。显存仍不足时，可先关动态预览，再尝试自动分窗。
+- **分窗衔接**　文生视频使用 Euler，选择自动或手动分窗。默认「逐步联合采样」会在每个采样步共同更新重叠区域，减少接缝处的跳变。也可选「先固定再联合」「固定前窗」或「沿用原版逻辑」。自动分窗遇到很短的尾窗时会尝试均衡窗长。
+- **分段提示词**　把连续的时间段单独写在一行，下一行写动作。实际分成多个窗口时，工作台按窗口覆盖的时段选取描述。手动 `||` 和结构化 JSON 仍按原规则处理。想保持一镜到底，尽量让各段的景别、机位和运动方向一致。
+
+```text
+一镜到底，镜头始终跟随同一列火车。
+0—5秒
+列车沿河谷前进。
+5—10秒
+镜头平滑后移，列车驶上石桥。
+```
+
 ## 专家分块
 
 在 **采样与内存设置 → 专家分块** 中，默认的「自动」沿用原有策略。手动值限制每批专家计算处理的最大行数。先试 2048 行，显存有余量再逐档提高。分块越大，工作区通常需要越多显存，实际速度取决于任务和硬件。
@@ -74,10 +90,10 @@
 在下载目录打开 PowerShell，运行以下命令。结果应与下方数值一致，大小写不限。
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102.zip).Hash
+(Get-FileHash -Algorithm SHA256 .\AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip).Hash
 ```
 
-`bc4c26f0bb9b418489e532175388dcad7557be6ad46b96857e3f631a36c1cd2c`
+`0fa5d29f58455651528e6f54061ddd928add57e98406ca6719fdbac289133683`
 
 </details>
 
@@ -127,8 +143,8 @@
 
 **[魔搭下载 VOVR 权重](https://modelscope.cn/models/slmonker/VOVR-ComfyUI)**　·　[夸克网盘备用](https://pan.quark.cn/s/5e3cc6d18182)　·　[SHA-256 校验清单](https://modelscope.cn/models/slmonker/VOVR-ComfyUI/resolve/master/SHA256SUMS.txt)
 
-- **VOVR 离线版 R2** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
-- **本页的 141.6 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
+- **VOVR 离线版 R4** 已带齐 5 个权重和超清运行环境。只有文件缺失或损坏时才需要补下载。
+- **本页的 142.7 MiB 普通版** 没有内置超清组件。只复制权重无法启用「一键超清」。使用普通版时，也可以把成片交给 [ComfyUI-VOVR](https://github.com/slmonker/ComfyUI-VOVR) 处理，按该项目的目录说明安装。
 
 **工作台放置位置**　找到 `启动工作台.cmd` 所在的文件夹，将下载的 `.safetensors` 文件直接放入它下面的 `VOVR\models\`。魔搭和网盘按 ComfyUI 分类存放文件，复制到工作台时只取文件本身，跳过 `diffusion_models`、`vae`、`clip_vision` 等子目录。盘符可以自选，文件名保持不变。
 
@@ -159,7 +175,7 @@ AIwood-MAGI2-VOVR/
 <details>
 <summary>从源码重建专家分块功能</summary>
 
-按[使用说明](使用说明.md)分别准备两套引擎的源码并应用原有补丁。最后为 `tela-next.exe` 应用 [tela-next-expert-chunk.patch](tools/tela-next-expert-chunk.patch)，为 `tela.exe` 应用 [tela-compat-expert-chunk.patch](tools/tela-compat-expert-chunk.patch)。对应的 CPU 测试位于 [next](tools/tela-next-expert-chunk-test.cpp) 和 [compat](tools/tela-compat-expert-chunk-test.cpp)。普通版 ZIP 已带两个编译好的引擎。
+重建主引擎请按[构建说明](使用说明.md#r4-原生引擎构建--native-build)对 Tela v0.6.4 仅应用[合并补丁](tools/tela-studio-v064-combined.patch)。[构建清单](tools/064-build.json)列出引擎和源码校验值。普通版已带两个编译好的引擎。
 
 </details>
 

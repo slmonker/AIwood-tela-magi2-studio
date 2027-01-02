@@ -1,5 +1,4 @@
-// UI boundary for sfumato-ai/tela 3de8df1. Keep its render flags separate
-// from the older Studio extensions: both binaries use the same version tag.
+// sfumato-ai/tela v0.6.4 with Studio patches. The compatible renderer uses its own flags.
 const modelRoles=Object.freeze(['w4','i8','i4c','w3','exl2','exl3','exl4','exlm','fp8','nvfp4','bf16','gguf']);
 const samplers=Object.freeze(['euler','res_2s','dpmpp_2m','unipc']);
 const stepCaches=Object.freeze(['off','reuse','tea','taylor','reuse+tea','reuse+taylor']);
@@ -19,7 +18,7 @@ const one=(v,set,message)=>set.includes(v)?v:fail(message);
 const whole=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):v;
 
 export function upstreamInfo(ready,maxSeconds=120){
-  return {version:1,commit:'3de8df1',ready:!!ready,reason:ready?'':'高级采样组件不可用，请检查 bin 目录。',
+  return {version:1,commit:'662091f',release:'v0.6.4',ready:!!ready,reason:ready?'':'高级采样组件不可用，请检查 bin 目录。',
     maxSeconds,maxSingleSeconds:singleLimit,modelRoles,modes,samplers,sparkTopk,stepCache:stepCaches,resume:true};
 }
 
@@ -78,9 +77,12 @@ export function normalizeUpstream(body,p,maxSeconds=120){
   if(p.audioRef&&(!p.audio||p.mode!=='r2v'))fail('请在参考生成中开启生成音频后使用独立参考音频。');
   // The native tokenizer recognises figure_N/video_N/audio_N. Its @imageN
   // shorthand only matches English aliases at a word boundary.
+  // Only plain Euler text-to-video. Preserve guide, reference and checkpoint paths.
+  const join=(!single&&p.mode==='t2v'&&sampler==='euler')
+    ?one(body.windowJoin??'joint',['joint','warm','pin','legacy'],'无效的分窗衔接方式。'):'legacy';
   const prompt=p.mode==='r2v'?p.prompt.replace(/@(图片|视频|音频)(\d+)/g,
     (_,kind,index)=>({图片:'figure_',视频:'video_',音频:'audio_'})[kind]+index):p.prompt;
-  return {...p,prompt,engine:'upstream',sampler,windowMode,windowFrames,windowOverlap,stepCache,resumeEnabled,resumeId};
+  return {...p,prompt,engine:'upstream',sampler,windowMode,...(join==='legacy'?{}:{windowJoin:join}),windowFrames,windowOverlap,stepCache,resumeEnabled,resumeId};
 }
 
 function budget(v){
@@ -112,6 +114,11 @@ export function upstreamArgs(p,files,budgets=p){
   if(p.spark)a.push('--spark-topk',String(p.topk));
   if(p.windowMode==='manual')a.push('--window-overlap',String(p.windowOverlap));
   if(p.windowMode!=='off'&&p.sampler!=='euler')a.push('--window-blend','pin');
+  else if(p.windowMode!=='off'&&p.mode==='t2v'&&p.windowJoin){
+    const k=Math.max(1,Math.floor(p.steps/2));
+    const value=p.windowJoin==='joint'?'average':p.windowJoin==='warm'&&p.steps>1?'warmup:'+k+':17':'pin';
+    a.push('--window-blend',value);
+  }
   if(p.lora){
     if(!Number.isFinite(p.loraStrength)||p.loraStrength<0.01||p.loraStrength>2)fail('LoRA 强度应为 0.01 到 2。');
     a.push('--lora',required(p.lora,'LoRA')+':'+p.loraStrength+':branch');

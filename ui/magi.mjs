@@ -578,6 +578,8 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       const childEnv=live?renderEnv(env,j.budgets,j.previewStep,j.engine,j.expertChunk):worker?refinerEnv(env,j.budgets,cpu):{...env,CUDA_VISIBLE_DEVICES:'-1',
         ...(isNative?{TELA_STUDIO_PROGRESS:'1'}:{})};
       if(exe===nextNative)childEnv.TELA_STUDIO_VIDEO_ONLY='1';
+      delete childEnv.TELA_STUDIO_TIMED_BEATS;
+      if(live&&exe===nextNative&&j.benchmark?.windowJoin)childEnv.TELA_STUDIO_TIMED_BEATS='1';
       if(fitq){
         if(!cpu)setDevice(childEnv,j.budgets.deviceUUID||env.CUDA_VISIBLE_DEVICES);
         if(!cpu&&!j.budgets.deviceUUID&&env.CUDA_VISIBLE_DEVICES===undefined)delete childEnv.CUDA_VISIBLE_DEVICES;
@@ -628,6 +630,22 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
           // A prior validation or I/O error also rules out a safe replay.
           if(exe===nextNative&&(ioError||/^\s*(?:@TELA_WINDOW |@TELA_PROGRESS (?:layer|step|decode|save) |\[magi2\.(?:attn|spark)\] step=[1-9]|\[magi2\.decode\])/.test(line)||
              /\b(?:invalid|unsupported|malformed|corrupt|truncated)\b/i.test(line)))upstreamBlocked=true;
+          const autoJoin=/\bbalanced frames=(\d+) overlap=(\d+) previous=(\d+) windows=(\d+)$/.exec(line);
+          if(autoJoin&&j.benchmark?.windowJoin){
+            j.autoJoin={frames:Number(autoJoin[1]),overlap:Number(autoJoin[2]),previous:Number(autoJoin[3]),windows:Number(autoJoin[4])};
+            append(j,`自动分窗 · ${autoJoin[3]} 帧调整为 ${autoJoin[1]} 帧 · 重叠设置 ${autoJoin[2]} 帧 · ${autoJoin[4]} 窗`);
+            return;
+          }
+          const timer=/\btimed-script cues=(\d+) windows=(\d+)$/.exec(line);
+          const joinInfo=/\bwindows=(\d+) prompts=(\d+) sequential=(\d+) joint=(\d+)$/.exec(line);
+          if(timer&&j.benchmark?.windowJoin){
+            j.timedCues=Number(timer[1]);
+            append(j,'时间提示词 · '+timer[1]+' 段动作分配至 '+timer[2]+' 窗');
+            return;
+          }
+          if(joinInfo&&j.benchmark?.windowJoin){
+            j.joinPlan={windows:Number(joinInfo[1]),prompts:Number(joinInfo[2]),sequential:Number(joinInfo[3]),joint:Number(joinInfo[4])};
+          }
           const parts=/^\[magi2\.chunks\] tokens=(\d+) experts=(\d+) rows=(\d+)$/.exec(line);
           if(parts){
             append(j,'采样共 '+parts[3]+' 行 · 计算分块 '+parts[1]+' 行 · 专家分块 '+parts[2]+' 行');
@@ -832,6 +850,7 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
       j.budgetLine=(j.check?'预检':'生成')+'预算 · '+vramLabel+label('vram')+reserveLabel(j.budgets)+' · 内存 '+label('ram');
       if(j.budgets.pin)j.budgetLine+=' · 锁页上限 '+j.budgets.pin+' GiB';
       append(j,j.budgetLine);
+      if(p.windowJoin)append(j,'分窗衔接 · '+({joint:'逐步联合采样',warm:'先固定再联合',pin:'固定前窗'})[p.windowJoin]);
       if(j.expertChunk)append(j,'专家分块 · 请求 '+j.expertChunk+' 行');
       if(j.check){
         j.stage='核验原生引擎参数';
@@ -939,6 +958,8 @@ export function createStudio({root,config,gpuStatus,occupied=()=>false,log,outpu
     const j={id:crypto.randomUUID(),state:'running',stage:'检查资源',check,start:Date.now(),lines:[],model:p.model,dualDisk,engine:p.engine||'compat',
       previewStep:check?0:p.previewStep,expertChunk:p.expertChunk};
     if(!check)j.benchmark={sampler:p.sampler||'euler',window:p.windowMode||'off',stepCache:p.stepCache||'off',resumed:!!p.resumeId,
+      ...(p.windowMode==='manual'?{windowFrames:p.windowFrames,windowOverlap:p.windowOverlap}:{}),
+      ...(p.windowJoin?{windowJoin:p.windowJoin}:{}),
       width:p.width,height:p.height,seconds:p.seconds,expertChunk:p.expertChunk,
       fps:p.fps,steps:p.steps,seed:p.seed,audio:!!p.audio,spark:p.spark?(p.sparkMode||'classic'):'off',
       topk:p.spark?p.topk:0,mode:p.mode,rtx:!!p.rtx,refine:!!p.refine,preview:p.previewStep||0};

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>AI 生成样片 · AIwood Tela MAGI-2 Studio</title>
-  <meta name="description" content="用 AIwood Tela MAGI-2 Studio 生成的四条视频。观看长视频、参考生视频和文生视频。">
-  <link rel="stylesheet" href="gallery.css?v=models1">
-  <script defer src="gallery.js"></script>
+  <meta name="description" content="用 AIwood Tela MAGI-2 Studio 生成的六条视频。同步对比 720p 双窗和单窗效果，观看长视频、参考生视频和文生视频。">
+  <link rel="stylesheet" href="gallery.css?v=windows4">
+  <script defer src="gallery.js?v=windows4"></script>
 </head>
 <body>
   <header><div class="shell top">
@@ -23,30 +23,42 @@
     <div class="bar">
       <h1>AI 生成样片</h1>
       <span class="rule"></span>
-      <span class="counter">04 部短片 &nbsp; / &nbsp; 01:10</span>
+      <a class="compare-link" href="?compare=720p" data-back="返回样片">同步对比 <span>720p</span></a>
+      <span class="counter">06 部短片 &nbsp; / &nbsp; 01:30</span>
     </div>
     <div class="stage">
       <section id="viewer" aria-labelledby="title">
         <div class="screen">
-          <video preload="none" playsinline controls src="media/flight-deck.mp4" poster="media/flight-deck.jpg" aria-label="云海起飞"></video>
+          <video preload="none" playsinline controls src="media/dojo-two-windows.mp4" poster="media/dojo-two-windows.jpg" aria-label="武馆对练 · 双窗"></video>
           <button id="play" hidden aria-label="播放"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="32" height="32"><path d="M6 4a1.5 1.5 0 0 1 2.25-1.3l13 8a1.52 1.52 0 0 1 0 2.6l-13 8A1.5 1.5 0 0 1 6 20z"/></svg></button>
         </div>
         <div class="caption">
           <div aria-live="polite">
-            <div class="spec"><span id="kind">长视频</span><span id="info">640 × 352   ·   12.5 fps</span><span id="duration">0:40</span></div>
-            <h2 id="title">云海起飞</h2>
-            <p id="description">从甲板上的倒影，到战机穿过云层。</p>
+            <div class="spec"><span id="kind">自动分窗</span><span id="info">1280 × 720   ·   25 fps</span><span id="duration">0:10</span></div>
+            <h2 id="title">武馆对练 · 双窗</h2>
+            <p id="description">自动分成两窗，每窗 145 帧，重叠设置 40 帧。6 段动作描述按时间分配到两窗，16 步都在重叠区域联合采样。 RTX 5090 D · W4A8 · 16 步 Euler · 种子 42</p>
           </div>
           <button id="share" aria-label="复制样片链接" title="复制样片链接" data-success="已复制" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.3.4l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.3-.4l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg></button>
         </div>
-        <p id="error" role="alert" hidden>浏览器未能播放这条样片。 <a href="media/flight-deck.mp4">打开 MP4</a></p>
+        <a id="compare-current" href="?compare=720p">同步对比两条原片，查看测试条件 →</a>
+        <p id="error" role="alert" hidden>浏览器未能播放这条样片。 <a href="media/dojo-two-windows.mp4">打开 MP4</a></p>
         <noscript>启用 JavaScript 切换样片，或直接打开 MP4。<br>
-          <a href="media/flight-deck.mp4">云海起飞</a> · <a href="media/lunch-break.mp4">农民工夫妻 · 午饭时间</a> · <a href="media/deck-launch.mp4">离舰瞬间</a> · <a href="media/close-combat.mp4">近身交锋</a>
+          <a href="media/dojo-two-windows.mp4">武馆对练 · 双窗</a> · <a href="media/dojo-single-window.mp4">武馆对练 · 单窗</a> · <a href="media/flight-deck.mp4">云海起飞</a> · <a href="media/lunch-break.mp4">农民工夫妻 · 午饭时间</a> · <a href="media/deck-launch.mp4">离舰瞬间</a> · <a href="media/close-combat.mp4">近身交锋</a>
         </noscript>
       </section>
       <aside aria-label="选片">
         <ol>
-          <li><a class="film" data-id="flight-deck" data-description="从甲板上的倒影，到战机穿过云层。" data-info="640 × 352   ·   12.5 fps" href="?film=flight-deck" aria-current="true">
+          <li><a class="film" data-id="dojo-two-windows" data-description="自动分成两窗，每窗 145 帧，重叠设置 40 帧。6 段动作描述按时间分配到两窗，16 步都在重叠区域联合采样。 RTX 5090 D · W4A8 · 16 步 Euler · 种子 42" data-info="1280 × 720   ·   25 fps" href="?film=dojo-two-windows" aria-current="true">
+              <span class="thumb"><img src="media/dojo-two-windows.jpg" width="1280" height="720" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>武馆对练 · 双窗</strong><small>生成用时 · 33:47</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="dojo-single-window" data-description="开启临时显存复用，整段使用同一条提示词，在一个窗口内完成全部 16 步。无需拼接，输出 250 帧。 RTX 5090 D · W4A8 · 16 步 Euler · 种子 42" data-info="1280 × 720   ·   25 fps" href="?film=dojo-single-window">
+              <span class="thumb"><img src="media/dojo-single-window.jpg" width="1280" height="720" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>武馆对练 · 单窗</strong><small>生成用时 · 36:56</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="flight-deck" data-description="从甲板上的倒影，到战机穿过云层。" data-info="640 × 352   ·   12.5 fps" href="?film=flight-deck">
               <span class="thumb"><img src="media/flight-deck.jpg" width="640" height="352" alt=""><span class="time">0:40</span></span>
               <span class="label"><strong>云海起飞</strong><small>长视频</small></span>
               <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -69,6 +81,36 @@
         </ol>
       </aside>
     </div>
+    <section id="duo" hidden data-title="720p 双窗与单窗" aria-label="720p 双窗与单窗">
+      <p class="format">RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 步 · Spark 25%</p>
+      <div class="duo-grid">
+        <article>
+          <div class="duo-label"><h2>自动分窗</h2><span>生成 33 分 47 秒</span></div>
+          <div class="screen"><video playsinline muted preload="none" poster="media/dojo-two-windows.jpg" data-src="media/dojo-two-windows.mp4" aria-label="武馆对练 · 双窗"></video></div>
+          <p>自动分成两窗，每窗 145 帧，重叠设置 40 帧。6 段动作描述按时间分配到两窗，16 步都在重叠区域联合采样。</p>
+          <a class="solo" href="?film=dojo-two-windows">单独播放 ↗</a>
+        </article>
+        <article>
+          <div class="duo-label"><h2>单窗生成</h2><span>生成 36 分 56 秒</span></div>
+          <div class="screen"><video playsinline muted preload="none" poster="media/dojo-single-window.jpg" data-src="media/dojo-single-window.mp4" aria-label="武馆对练 · 单窗"></video></div>
+          <p>开启临时显存复用，整段使用同一条提示词，在一个窗口内完成全部 16 步。无需拼接，输出 250 帧。</p>
+          <a class="solo" href="?film=dojo-single-window">单独播放 ↗</a>
+        </article>
+      </div>
+      <div class="duo-controls">
+        <button id="roll" data-play="同步播放" data-pause="暂停">同步播放</button>
+        <input type="range" id="timeline" value="0" min="0" max="10" step="0.04" aria-label="同步进度">
+        <output id="elapsed" for="timeline" aria-live="off">0.00 / 10.00 s</output>
+        <select id="sound" aria-label="选择音轨"><option value="0">双窗原声</option><option value="1">单窗原声</option><option value="-1">静音</option></select>
+      </div>
+      <p class="duo-error" hidden role="alert">未能同步播放，请重试或选择单独播放。</p>
+      <section class="method">
+        <h2>实测条件</h2>
+        <p>两条都用同一份原始提示词，种子为 42。 双盘读取，专家分块 8192 行，内存预算 96 GiB，显存自动分配。开启音频和动态预览，关闭采样步缓存，未使用 LoRA、补帧、精修或超清放大。</p>
+        <p>双窗用分窗优化测试版，耗时取自工作台。单窗用显存优化测试版，耗时按引擎进程计。两次使用的引擎版本和计时范围不同，耗时仅供参考。</p>
+        <p>对照 7 秒附近的腾空侧踢，留意两个人在画面里的位置和镜头角度。</p>
+      </section>
+    </section>
     <section id="models" aria-labelledby="model-title">
       <h2 id="model-title">模型下载</h2>
       <div class="weights">

@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const player = $('video');
+const player = $('#viewer video');
 const play = $('#play');
 const language = $('#language');
 const share = $('#share');
@@ -39,6 +39,7 @@ function select(film, autoplay = false) {
     const name = film.querySelector('strong').textContent;
     films.forEach(row => row.removeAttribute('aria-current'));
     film.setAttribute('aria-current', 'true');
+    $('#compare-current').hidden = !['dojo-two-windows','dojo-single-window'].includes(id);
     $('#title').textContent = name;
     $('#kind').textContent = film.querySelector('small').textContent;
     $('#description').textContent = description;
@@ -89,4 +90,80 @@ share.addEventListener('click', async () => {
     window.prompt(share.title, url);
   }
 });
-select(requested());
+const duo=$('#duo');
+const isCompare=new URLSearchParams(location.search).get('compare')==='720p';
+if (isCompare) {
+  $('.stage').hidden=true;
+  duo.hidden=false;
+  $('h1').textContent=duo.dataset.title;
+  document.title=duo.dataset.title+' · '+pageTitle;
+  const back=$('.compare-link');
+  back.textContent='← '+back.dataset.back;
+  back.href='?film=dojo-two-windows';
+  language.search='?compare=720p';
+  const videos=[...duo.querySelectorAll('video')];
+  const [lead,peer]=videos;
+  const roll=$('#roll'), slider=$('#timeline'), clock=$('#elapsed'), sound=$('#sound');
+  const error=$('.duo-error');
+  $('.counter').textContent='25 fps · 250 '+(document.documentElement.lang==='en'?'frames':'帧');
+  let running=false, tick=0, revision=0;
+  function audioTrack() {
+    videos.forEach((v,i)=>{v.muted=i!==Number(sound.value);});
+  }
+  function display(t) {
+    slider.value=String(t);
+    clock.textContent=t.toFixed(2)+' / 10.00 s';
+  }
+  function stop() {
+    revision++;
+    running=false;
+    cancelAnimationFrame(tick);
+    videos.forEach(v=>v.pause());
+    roll.textContent=roll.dataset.play;
+  }
+  function fail() {stop();error.hidden=false;}
+  function frame() {
+    if(!running)return;
+    const t=lead.currentTime;
+    display(t);
+    const drift=peer.currentTime-t;
+    if(!peer.seeking && Math.abs(drift)>.08 && lead.readyState>=2 && peer.readyState>=2)
+      peer.currentTime=t;
+    tick=requestAnimationFrame(frame);
+  }
+  function jump(time) {
+    display(time);
+    for(const v of videos) {
+      if(v.readyState>0)v.currentTime=time;
+      else v.preload='auto';
+    }
+  }
+  function toggle() {
+    if(running){stop();return;}
+    if(+slider.value>=9.99 || lead.ended || peer.ended)jump(0);
+    audioTrack();
+    error.hidden=true;
+    running=true;
+    const active=++revision;
+    roll.textContent=roll.dataset.pause;
+    Promise.all(videos.map(v=>v.play())).then(()=>{
+      if(active!==revision)return;
+      if(Math.abs(lead.currentTime-peer.currentTime)>.1)jump(Math.min(lead.currentTime,peer.currentTime));
+      frame();
+    }).catch(()=>{if(active===revision)fail();});
+  }
+  for(const v of videos) {
+    v.preload='auto';
+    v.src=v.dataset.src;
+    v.addEventListener('loadedmetadata',()=>{if(+slider.value>0)v.currentTime=+slider.value;});
+    v.addEventListener('error',fail);
+    v.addEventListener('ended',()=>{stop();display(10);});
+    v.addEventListener('click',toggle);
+  }
+  sound.addEventListener('change',audioTrack);
+  slider.addEventListener('input',()=>jump(+slider.value));
+  roll.addEventListener('click',toggle);
+  window.addEventListener('pagehide',stop);
+} else {
+  select(requested());
+}

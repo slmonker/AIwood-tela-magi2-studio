@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>AI-generated videos · AIwood Tela MAGI-2 Studio</title>
-  <meta name="description" content="Watch four AI-generated clips from AIwood Tela MAGI-2 Studio, including long video, reference-to-video and text-to-video examples.">
-  <link rel="stylesheet" href="gallery.css?v=models1">
-  <script defer src="gallery.js"></script>
+  <meta name="description" content="Compare two 720p sampling modes and watch six AI-generated clips from AIwood Tela MAGI-2 Studio, including long video, reference-to-video and text-to-video examples.">
+  <link rel="stylesheet" href="gallery.css?v=windows4">
+  <script defer src="gallery.js?v=windows4"></script>
 </head>
 <body>
   <header><div class="shell top">
@@ -23,30 +23,42 @@
     <div class="bar">
       <h1>AI-generated videos</h1>
       <span class="rule"></span>
-      <span class="counter">04 FILMS &nbsp; / &nbsp; 01:10</span>
+      <a class="compare-link" href="?compare=720p" data-back="All clips">Compare <span>720p</span></a>
+      <span class="counter">06 FILMS &nbsp; / &nbsp; 01:30</span>
     </div>
     <div class="stage">
       <section id="viewer" aria-labelledby="title">
         <div class="screen">
-          <video preload="none" playsinline controls src="media/flight-deck.mp4" poster="media/flight-deck.jpg" aria-label="Above the Clouds"></video>
+          <video preload="none" playsinline controls src="media/dojo-two-windows.mp4" poster="media/dojo-two-windows.jpg" aria-label="Sparring · Two windows"></video>
           <button id="play" hidden aria-label="Play"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="32" height="32"><path d="M6 4a1.5 1.5 0 0 1 2.25-1.3l13 8a1.52 1.52 0 0 1 0 2.6l-13 8A1.5 1.5 0 0 1 6 20z"/></svg></button>
         </div>
         <div class="caption">
           <div aria-live="polite">
-            <div class="spec"><span id="kind">Long video</span><span id="info">640 × 352   ·   12.5 fps</span><span id="duration">0:40</span></div>
-            <h2 id="title">Above the Clouds</h2>
-            <p id="description">From a reflection on the flight deck to a jet climbing through the clouds.</p>
+            <div class="spec"><span id="kind">Two windows</span><span id="info">1280 × 720   ·   25 fps</span><span id="duration">0:10</span></div>
+            <h2 id="title">Sparring · Two windows</h2>
+            <p id="description">Studio split the clip into two 145-frame windows with overlap set to 40 frames. Six timed cues were assigned across the two windows. All 16 steps sampled the overlap jointly. RTX 5090 D · W4A8 · 16 Euler steps · Seed 42</p>
           </div>
           <button id="share" aria-label="Copy clip link" title="Copy clip link" data-success="Copied" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.3.4l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.3-.4l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg></button>
         </div>
-        <p id="error" role="alert" hidden>Playback failed. <a href="media/flight-deck.mp4">Open the MP4</a></p>
+        <a id="compare-current" href="?compare=720p">Compare both clips and view settings →</a>
+        <p id="error" role="alert" hidden>Playback failed. <a href="media/dojo-two-windows.mp4">Open the MP4</a></p>
         <noscript>Enable JavaScript to switch clips or open an MP4 directly.<br>
-          <a href="media/flight-deck.mp4">Above the Clouds</a> · <a href="media/lunch-break.mp4">A Couple’s Lunch Break</a> · <a href="media/deck-launch.mp4">Catapult Launch</a> · <a href="media/close-combat.mp4">Face to Face</a>
+          <a href="media/dojo-two-windows.mp4">Sparring · Two windows</a> · <a href="media/dojo-single-window.mp4">Sparring · One window</a> · <a href="media/flight-deck.mp4">Above the Clouds</a> · <a href="media/lunch-break.mp4">A Couple’s Lunch Break</a> · <a href="media/deck-launch.mp4">Catapult Launch</a> · <a href="media/close-combat.mp4">Face to Face</a>
         </noscript>
       </section>
       <aside aria-label="Choose a film">
         <ol>
-          <li><a class="film" data-id="flight-deck" data-description="From a reflection on the flight deck to a jet climbing through the clouds." data-info="640 × 352   ·   12.5 fps" href="?film=flight-deck" aria-current="true">
+          <li><a class="film" data-id="dojo-two-windows" data-description="Studio split the clip into two 145-frame windows with overlap set to 40 frames. Six timed cues were assigned across the two windows. All 16 steps sampled the overlap jointly. RTX 5090 D · W4A8 · 16 Euler steps · Seed 42" data-info="1280 × 720   ·   25 fps" href="?film=dojo-two-windows" aria-current="true">
+              <span class="thumb"><img src="media/dojo-two-windows.jpg" width="1280" height="720" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>Sparring · Two windows</strong><small>Render time · 33:47</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="dojo-single-window" data-description="With temporary VRAM reused across stages, the entire prompt ran in one window for all 16 steps. The result is 250 frames with no window joins. RTX 5090 D · W4A8 · 16 Euler steps · Seed 42" data-info="1280 × 720   ·   25 fps" href="?film=dojo-single-window">
+              <span class="thumb"><img src="media/dojo-single-window.jpg" width="1280" height="720" alt=""><span class="time">0:10</span></span>
+              <span class="label"><strong>Sparring · One window</strong><small>Render time · 36:56</small></span>
+              <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
+            </a></li>
+<li><a class="film" data-id="flight-deck" data-description="From a reflection on the flight deck to a jet climbing through the clouds." data-info="640 × 352   ·   12.5 fps" href="?film=flight-deck">
               <span class="thumb"><img src="media/flight-deck.jpg" width="640" height="352" alt=""><span class="time">0:40</span></span>
               <span class="label"><strong>Above the Clouds</strong><small>Long video</small></span>
               <span class="indicator" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -69,6 +81,36 @@
         </ol>
       </aside>
     </div>
+    <section id="duo" hidden data-title="720p window comparison" aria-label="720p window comparison">
+      <p class="format">RTX 5090 D · W4A8 text to video · 1280 × 720 · 25 fps · 10 s · 16 Euler steps · Spark 25%</p>
+      <div class="duo-grid">
+        <article>
+          <div class="duo-label"><h2>Two windows</h2><span>Render 33m 47s</span></div>
+          <div class="screen"><video playsinline muted preload="none" poster="media/dojo-two-windows.jpg" data-src="media/dojo-two-windows.mp4" aria-label="Sparring · Two windows"></video></div>
+          <p>Studio split the clip into two 145-frame windows with overlap set to 40 frames. Six timed cues were assigned across the two windows. All 16 steps sampled the overlap jointly.</p>
+          <a class="solo" href="?film=dojo-two-windows">Play individually ↗</a>
+        </article>
+        <article>
+          <div class="duo-label"><h2>Single window</h2><span>Render 36m 56s</span></div>
+          <div class="screen"><video playsinline muted preload="none" poster="media/dojo-single-window.jpg" data-src="media/dojo-single-window.mp4" aria-label="Sparring · One window"></video></div>
+          <p>With temporary VRAM reused across stages, the entire prompt ran in one window for all 16 steps. The result is 250 frames with no window joins.</p>
+          <a class="solo" href="?film=dojo-single-window">Play individually ↗</a>
+        </article>
+      </div>
+      <div class="duo-controls">
+        <button id="roll" data-play="Play both" data-pause="Pause">Play both</button>
+        <input type="range" id="timeline" value="0" min="0" max="10" step="0.04" aria-label="Seek both videos">
+        <output id="elapsed" for="timeline" aria-live="off">0.00 / 10.00 s</output>
+        <select id="sound" aria-label="Audio track"><option value="0">Two-window audio</option><option value="1">Single-window audio</option><option value="-1">Muted</option></select>
+      </div>
+      <p class="duo-error" hidden role="alert">Playback failed. Retry or open either clip individually.</p>
+      <section class="method">
+        <h2>Test conditions</h2>
+        <p>Both runs used the same source prompt and seed 42. Both runs used dual-drive reads, 8,192-row expert chunks, a 96 GiB RAM budget and automatic VRAM allocation. Audio and previews were enabled. Step caching, LoRA, interpolation, refinement and upscaling were off.</p>
+        <p>The two-window result uses Studio’s elapsed time for the windowing test build. The single-window result uses process time for the memory-optimized test build. Different builds and timing methods limit direct speed comparisons.</p>
+        <p>Watch the airborne kick around 7 seconds. Compare the camera angle and the position of each fighter.</p>
+      </section>
+    </section>
     <section id="models" aria-labelledby="model-title">
       <h2 id="model-title">Model downloads</h2>
       <div class="weights">
@@ -86,7 +128,7 @@
     </section>
   </main>
   <footer class="shell">
-    <p>All four clips are AI-generated. People and scenes are synthetic.</p>
+    <p>All six clips are AI-generated. People and scenes are synthetic.</p>
     <p>With thanks to <a href="https://github.com/sfumato-ai/tela">Sfumato AI · Tela <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a></p>
   </footer>
 </body>

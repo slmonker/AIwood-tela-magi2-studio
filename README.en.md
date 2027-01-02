@@ -6,7 +6,7 @@ Generate MAGI-2 videos locally on Windows with an NVIDIA GPU. The bilingual work
 
 **R4 update**　[VRAM, window continuity and timed prompts](#r4-sampling-and-window-continuity) ·　[Expert chunk size and VRAM estimates](#expert-chunk-size) · [First and last frames and multiple references](#first-and-last-frames-and-multiple-references)
 
-**[Windows x64 standard edition · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[Watch all four clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
+**[Windows x64 standard edition · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[Release notes](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[Watch all six clips](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html)
 
 **[RTX 20 series experiment · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　W4A8 and INT8 only, on port 3075. This ZIP excludes RTX interpolation and VOVR. A full render on RTX 20 hardware remains unverified. Use the standard edition above for RTX 30 / 40 / 50 cards.
 
@@ -18,7 +18,36 @@ Thanks to the [Tela team at Sfumato AI](https://github.com/sfumato-ai/tela) for 
 
 ## AI-generated demos
 
-Select a cover to play a clip. The people and scenes are AI-generated. All four examples are hosted on GitHub and excluded from the Windows ZIP.
+Select a cover to play a clip. The people and scenes are AI-generated. All six examples are hosted on GitHub and excluded from the Windows ZIP.
+
+### Sparring · Two windows vs. one at 720p
+
+**[▶ Play both clips side by side](https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?compare=720p)**　·　Watch the airborne kick around 7 seconds. Compare the camera angle and the position of each fighter.
+
+RTX 5090 D · W4A8 text to video · 1280 × 720 · 25 fps · 10 s · 16 Euler steps · Spark 25%
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo-two-windows"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo-two-windows.jpg" alt="Sparring · Two windows · Airborne kick" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo-two-windows"><strong>▶ Sparring · Two windows</strong></a><br>
+      <strong>Render time 33m 47s</strong><br>
+      Studio split the clip into two 145-frame windows with overlap set to 40 frames. Six timed cues were assigned across the two windows. All 16 steps sampled the overlap jointly.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo-single-window"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo-single-window.jpg" alt="Sparring · One window · Airborne kick" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/en.html?film=dojo-single-window"><strong>▶ Sparring · One window</strong></a><br>
+      <strong>Render time 36m 56s</strong><br>
+      With temporary VRAM reused across stages, the entire prompt ran in one window for all 16 steps. The result is 250 frames with no window joins.
+    </td>
+  </tr>
+</table>
+
+Both runs used the same source prompt and seed 42. Both runs used dual-drive reads, 8,192-row expert chunks, a 96 GiB RAM budget and automatic VRAM allocation. Audio and previews were enabled. Step caching, LoRA, interpolation, refinement and upscaling were off.
+
+> The two-window result uses Studio’s elapsed time for the windowing test build. The single-window result uses process time for the memory-optimized test build. Different builds and timing methods limit direct speed comparisons.
+
+### More clips
 
 <table>
   <tr>

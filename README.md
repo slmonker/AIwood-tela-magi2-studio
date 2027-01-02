@@ -6,7 +6,7 @@
 
 **R4 更新**　[单窗显存优化、分窗衔接和时间段提示词](#r4-单窗与分窗) ·　[专家分块与显存估算](#专家分块) · [首尾帧与多图参考](#首尾帧与多图参考)
 
-**[下载 Windows x64 普通版 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[观看四条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
+**[下载 Windows x64 普通版 · 142.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip)**　·　[SHA-256](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/download/v2027.01.02-r4/AIwood-tela-magi2-studio-Windows-x64-20270102-r4.zip.sha256)　·　[发布说明](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-r4)　·　[观看六条样片](https://slmonker.github.io/AIwood-tela-magi2-studio/)
 
 **[RTX 20 系实验版 · SM75 Test 2 · 19.7 MiB](https://github.com/slmonker/AIwood-tela-magi2-studio/releases/tag/v2027.01.02-sm75-test2)**　仅支持 W4A8、INT8，使用独立端口 3075。未包含 RTX 补帧和 VOVR 组件。尚未在 20 系真卡上验证完整出片。RTX 30 / 40 / 50 系请下载上方普通版。
 
@@ -18,7 +18,36 @@
 
 ## AI 生成演示
 
-点击封面即可在线播放。人物与场景均为 AI 合成，四条样片只在 GitHub 展示，未打入 Windows 整合包。
+点击封面即可在线播放。人物与场景均为 AI 合成，六条样片只在 GitHub 展示，未打入 Windows 整合包。
+
+### 武馆对练 · 720p 双窗与单窗
+
+**[▶ 并排同步播放两条原片](https://slmonker.github.io/AIwood-tela-magi2-studio/?compare=720p)**　·　对照 7 秒附近的腾空侧踢，留意两个人在画面里的位置和镜头角度。
+
+RTX 5090 D · W4A8 文生视频 · 1280 × 720 · 25 fps · 10 秒 · Euler 16 步 · Spark 25%
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo-two-windows"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo-two-windows.jpg" alt="武馆对练 · 双窗 · 腾空侧踢" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo-two-windows"><strong>▶ 武馆对练 · 双窗</strong></a><br>
+      <strong>生成用时 33 分 47 秒</strong><br>
+      自动分成两窗，每窗 145 帧，重叠设置 40 帧。6 段动作描述按时间分配到两窗，16 步都在重叠区域联合采样。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo-single-window"><img src="https://raw.githubusercontent.com/slmonker/AIwood-tela-magi2-studio/gh-pages/media/dojo-single-window.jpg" alt="武馆对练 · 单窗 · 腾空侧踢" width="480"></a><br>
+      <a href="https://slmonker.github.io/AIwood-tela-magi2-studio/?film=dojo-single-window"><strong>▶ 武馆对练 · 单窗</strong></a><br>
+      <strong>生成用时 36 分 56 秒</strong><br>
+      开启临时显存复用，整段使用同一条提示词，在一个窗口内完成全部 16 步。无需拼接，输出 250 帧。
+    </td>
+  </tr>
+</table>
+
+两条都用同一份原始提示词，种子为 42。 双盘读取，专家分块 8192 行，内存预算 96 GiB，显存自动分配。开启音频和动态预览，关闭采样步缓存，未使用 LoRA、补帧、精修或超清放大。
+
+> 双窗用分窗优化测试版，耗时取自工作台。单窗用显存优化测试版，耗时按引擎进程计。两次使用的引擎版本和计时范围不同，耗时仅供参考。
+
+### 更多样片
 
 <table>
   <tr>
